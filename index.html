@@ -23,6 +23,12 @@
 <meta name="twitter:image" content="https://game.fullmotiv.com/og.jpg?v=2">
 <title>Jeu de padel en ligne gratuit, seul ou entre amis | Fullmotiv</title>
 <link rel="icon" type="image/png" href="favicon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Fullmotiv">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@600;700;800&family=Saira:wght@400;500;600;700&display=swap">
@@ -191,6 +197,19 @@ legend{font:600 11px/1 var(--body);letter-spacing:.18em;text-transform:uppercase
 .cta:hover{filter:brightness(1.08)}
 .cta.ghost{background:transparent;color:var(--fg);border:1px solid var(--edge);box-shadow:none}
 .row{display:flex;flex-wrap:wrap;gap:10px}
+/* Installer le jeu (application sur l'écran d'accueil) */
+.install-card{display:flex;align-items:center;gap:14px;width:100%;max-width:440px;box-sizing:border-box;margin:4px 0 2px;padding:12px 16px;border-radius:12px;cursor:pointer;text-align:left;
+  background:linear-gradient(120deg,rgba(217,255,60,.16),rgba(159,227,210,.08));border:2px solid #d9ff3c;color:var(--fg);box-shadow:0 0 26px rgba(217,255,60,.22);animation:installGlow 2.4s ease-in-out infinite}
+.install-card:hover{filter:brightness(1.1)}
+.install-card svg{flex:none;width:34px;height:34px}
+.install-card b{display:block;font:800 21px/1 var(--display);letter-spacing:.08em;text-transform:uppercase;color:#d9ff3c}
+.install-card small{display:block;margin-top:4px;font:500 13px/1.3 var(--body);color:var(--muted)}
+@keyframes installGlow{50%{box-shadow:0 0 38px rgba(217,255,60,.38)}}
+@media (prefers-reduced-motion:reduce){.install-card{animation:none}}
+#iosInstall .steps{margin:14px 0 18px;padding:0;list-style:none;display:grid;gap:12px;font:500 16px/1.35 var(--body)}
+#iosInstall .steps li{display:flex;align-items:center;gap:12px}
+#iosInstall .steps b{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#d9ff3c;color:#0b2b2d;font:800 16px/1 var(--display)}
+#iosInstall .ios-share{display:inline-block;width:18px;height:22px;vertical-align:-4px;margin:0 2px}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font:400 13.5px/1.35 var(--body);color:var(--muted)}
 .keys b{font:600 13px/1.35 var(--body);color:var(--fg);white-space:nowrap}
 details{border-top:1px solid var(--edge);padding-top:12px}
@@ -435,6 +454,10 @@ body.touch .lobby{top:calc(84px + env(safe-area-inset-top,0px));left:16px;right:
         <button class="cta" id="playBtn" data-testid="btn-play">Jouer</button>
         <button class="cta alt" id="friendsBtn" data-testid="btn-friends">Jouer avec des amis</button>
       </div>
+      <button class="install-card" id="installBtn" hidden data-testid="btn-install">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="8" y="2" width="16" height="28" rx="3.5" fill="none" stroke="#d9ff3c" stroke-width="2.4"/><path d="M16 9v10m-4.5-4.5L16 19l4.5-4.5" fill="none" stroke="#d9ff3c" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 25.5h6" stroke="#d9ff3c" stroke-width="2.4" stroke-linecap="round"/></svg>
+        <span><b>Installer le jeu</b><small>En plein écran, en un tap depuis votre écran d'accueil</small></span>
+      </button>
       <div class="match-sum"><span id="matchSum"></span><button class="linkbtn" id="matchEdit" aria-expanded="false" aria-controls="matchOpts">Modifier</button></div>
       <div id="matchOpts" class="match-opts" hidden>
         <fieldset class="seg"><legend>Terrain</legend>
@@ -473,6 +496,19 @@ body.touch .lobby{top:calc(84px + env(safe-area-inset-top,0px));left:16px;right:
       <div class="eyebrow">Match en pause</div>
       <h1>Pause</h1>
       <div class="row"><button class="cta" id="resumeBtn">Reprendre</button><button class="cta ghost" id="pauseRulesBtn">Règles & touches</button><button class="cta ghost" id="soundBtn" data-testid="btn-sound">Son : activé</button><button class="cta ghost" id="quitBtn">Quitter</button></div>
+    </div>
+  </div>
+
+  <div id="iosInstall" class="overlay solid" hidden data-testid="ios-install">
+    <div class="panel">
+      <div class="eyebrow">Sur iPhone et iPad</div>
+      <h2 class="h2">Installer le jeu</h2>
+      <ol class="steps">
+        <li><b>1</b><span>Touchez <svg class="ios-share" viewBox="0 0 18 22" aria-label="Partager"><path d="M9 1v13M4.5 5.5 9 1l4.5 4.5" fill="none" stroke="#9fe3d2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 9H3a1.5 1.5 0 0 0-1.5 1.5v8A1.5 1.5 0 0 0 3 20h12a1.5 1.5 0 0 0 1.5-1.5v-8A1.5 1.5 0 0 0 15 9h-2.5" fill="none" stroke="#9fe3d2" stroke-width="1.8" stroke-linecap="round"/></svg> <strong>Partager</strong>, en bas de Safari (en haut sur iPad).</span></li>
+        <li><b>2</b><span>Faites défiler, puis touchez <strong>Sur l'écran d'accueil</strong>.</span></li>
+        <li><b>3</b><span>Touchez <strong>Ajouter</strong> : Fullmotiv s'ouvre ensuite en plein écran, comme une application.</span></li>
+      </ol>
+      <div class="row"><button class="cta" id="iosInstallOk">C'est noté</button></div>
     </div>
   </div>
 
@@ -2576,7 +2612,7 @@ function startMatch(){
   banner(TEAM[0]+' – '+TEAM[1], (SINGLE?'1 contre 1 · ':'')+(settings.format==='quick'?'Match rapide · 1 set':'Match complet · 2 sets gagnants'),1800);
 }
 function toMenu(){
-  aimCancel();
+  aimCancel(); setTimeout(updateInstallBtn,0);
   endPractice(); setLayout();
   state.demo=true; state.paused=false; applyRoles(); resetScore(); helpEl.hidden=true;
   hudEl.hidden=true; pauseEl.hidden=true; endEl.hidden=true; menuEl.hidden=false; bannerEl.hidden=true; document.getElementById('hint').hidden=true; document.body.classList.remove('serving');
@@ -2609,6 +2645,29 @@ document.getElementById('quitBtn').addEventListener('click',()=>{ matchStop('mat
 document.getElementById('againBtn').addEventListener('click',()=>{ if(NET.role==='host') startNetMatch(); else startMatch(); });
 document.getElementById('menuBtn').addEventListener('click',()=>{ if(NET.role) resetNet(); toMenu(); });
 
+/* ===================== application installable (PWA) ===================== */
+// Le jeu s'installe sur l'écran d'accueil : plein écran, icône Fullmotiv, démarrage rapide (sw.js garde la 3D en cache).
+const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+const displayMode=()=>matchMedia('(display-mode: fullscreen)').matches?'fullscreen':matchMedia('(display-mode: standalone)').matches||navigator.standalone?'standalone':'browser';
+const installed=()=>displayMode()!=='browser';
+const installPlatform=()=>isIOS?'ios':document.body.classList.contains('touch')||matchMedia('(pointer: coarse)').matches?'android':'desktop';
+let installPrompt=null, installShown=false;
+const installBtn=document.getElementById('installBtn'), iosInstallEl=document.getElementById('iosInstall');
+function updateInstallBtn(){
+  const can=!installed() && (!!installPrompt || (isIOS && /Safari|CriOS|FxiOS/.test(navigator.userAgent)));
+  installBtn.hidden=!can;
+  if(can && !installShown && !menuEl.hidden){ installShown=true; track('install_cta_shown',{platform:installPlatform()}); }
+}
+addEventListener('beforeinstallprompt',e=>{ e.preventDefault(); installPrompt=e; updateInstallBtn(); }); // Chrome, Edge, Android : notre bouton remplace la proposition du navigateur
+addEventListener('appinstalled',()=>{ installPrompt=null; updateInstallBtn(); track('app_installed',{platform:installPlatform()}); banner('Jeu installé','Retrouvez Fullmotiv sur votre écran d\'accueil',2200); });
+installBtn.addEventListener('click',async()=>{
+  track('install_cta_click',{platform:installPlatform()});
+  if(installPrompt){ const p=installPrompt; installPrompt=null; p.prompt(); try{ const r=await p.userChoice; track('install_prompt_result',{outcome:r.outcome,platform:installPlatform()}); }catch(e){} updateInstallBtn(); }
+  else if(isIOS){ iosInstallEl.hidden=false; track('ios_install_help_open'); }
+});
+document.getElementById('iosInstallOk').addEventListener('click',()=>{ iosInstallEl.hidden=true; });
+if('serviceWorker' in navigator && (location.protocol==='https:' || location.hostname==='localhost')) addEventListener('load',()=>{ navigator.serviceWorker.register('sw.js').catch(()=>{}); });
+
 /* ===================== mesure d'audience (PostHog, sans cookie) ===================== */
 // Clé publique du projet PostHog (région UE). Vide = aucune mesure envoyée.
 const PH_KEY='phc_oHwBN2gfue7N3zdsWbrLqRLRYfbuFHgfZhPgkMH7qT2R'; // projet 310782, EU Cloud
@@ -2630,7 +2689,9 @@ function phLoad(){
       capture_pageview:true, capture_pageleave:true,
       autocapture:false, capture_heatmaps:false, capture_dead_clicks:false, capture_performance:false, disable_session_recording:true
     });
+    ph.register({display_mode:displayMode(), pwa:installed()}); // chaque événement dit si le jeu tourne dans l'application installée
     PH=ph; phQueue.splice(0).forEach(a=>ph.capture(...a));
+    if(installed()) ph.capture('pwa_launch',{display_mode:displayMode(),platform:installPlatform()});
   }).catch(()=>{ PH='off'; });
 }
 // Aucun prénom ni donnée personnelle : uniquement des compteurs de jeu
@@ -3022,7 +3083,7 @@ async function boot(){
   if(/[?&]debug\b/.test(location.search)) window.__fm={NET,state,S,R,ball,ALL,players,update,guestUpdate,snapshot,get ME(){return ME;},get VIEW(){return VIEW;}};
   const invite=new URLSearchParams(location.search).get('partie');
   if(invite && /^[A-Z0-9]{5}$/i.test(invite)) showJoin(invite.toUpperCase());
-  applyQuality(); applyRoles();
+  applyQuality(); applyRoles(); updateInstallBtn();
   setupPoint(false);
   requestAnimationFrame(frame);
 }
