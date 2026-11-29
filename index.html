@@ -280,21 +280,16 @@ body.serving #hitBtn{animation:pulse 1.1s infinite}
   z-index:5;}
 #aim .aim-title{font:800 26px/1 var(--display);text-transform:uppercase;transform:skewX(-8deg);letter-spacing:.04em}
 #aim .aim-title em{font-style:normal;color:var(--accent);font-size:18px;margin-left:6px}
-#aim .aim-opts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%}
-.aim-opt{display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 6px;border-radius:8px;border:1px solid var(--edge);background:var(--panel-solid);color:var(--fg);touch-action:none;min-width:0}
-.aim-opt b{font:800 18px/1 var(--display);letter-spacing:.06em}
-.aim-opt small{font:500 11.5px/1.25 var(--body);color:var(--muted);text-align:center}
-.aim-opt[data-trick="por3"]{border-color:#ff9fbe}
-.aim-opt[data-trick="por4"]{border-color:#9fe3d2}
-.aim-opt[data-trick="vitre"]{border-color:#ffffff}
-.aim-opt:hover,.aim-opt:active{background:#123c3e}
-.aim-opt:disabled{opacity:.35}
 .aim-timer{width:100%;height:5px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden}
 .aim-timer i{display:block;height:100%;background:var(--accent)}
-body.touch #aim .kc{display:none}
 body.touch #aim{bottom:calc(150px + env(safe-area-inset-bottom,0px))}
 .aim-tag{position:absolute;transform:translate(-50%,-120%);font:800 13px/1 var(--display);letter-spacing:.1em;color:var(--fg);background:rgba(6,21,20,.85);border:2px solid;border-radius:5px;padding:3px 6px;pointer-events:none}
 body.aiming #hitBtn{opacity:.3}
+#aim{pointer-events:none;width:min(460px,calc(100% - 32px));gap:8px;padding:9px 14px 8px;top:calc(74px + env(safe-area-inset-top,0px));bottom:auto!important} /* en haut : le joueur et son aura restent visibles */
+#aim .aim-title{font-size:20px}
+#aim .aim-hint{display:block;margin:6px 0 0;font:600 13px/1.3 var(--body);text-transform:none;transform:none;color:var(--fg);letter-spacing:0}
+body.aiming #joyzone,body.aiming #hitBtn,body.aiming #right{pointer-events:none}
+body.aiming #stage{cursor:crosshair}
 /* ---------- règles apprises en jouant : une explication, une seule fois ---------- */
 #tip{position:absolute;left:50%;top:calc(118px + env(safe-area-inset-top,0px));transform:translateX(-50%);display:flex;gap:10px;
   align-items:flex-start;width:max-content;max-width:min(520px,calc(100% - 32px));box-sizing:border-box;background:var(--panel-solid);
@@ -370,12 +365,7 @@ body.touch .lobby{top:calc(84px + env(safe-area-inset-top,0px));left:16px;right:
   <div id="hint" hidden></div>
   <div id="tip" hidden data-testid="rule-tip"><b>Règle</b><span></span></div>
   <div id="aim" hidden data-testid="smash-aim">
-    <div class="aim-title">Smash ! <em>Choisissez la trajectoire</em></div>
-    <div class="aim-opts">
-      <button class="aim-opt" data-trick="por3" data-testid="aim-por3"><span class="kc" data-key="KeyA">Q</span><b>POR 3</b><small>Rebond haut, sort sur le côté</small></button>
-      <button class="aim-opt" data-trick="por4" data-testid="aim-por4"><span class="kc" data-key="KeyW">Z</span><b>POR 4</b><small>Rebond haut, sort par le fond</small></button>
-      <button class="aim-opt" data-trick="vitre" data-testid="aim-vitre"><span class="kc" data-key="KeyD">D</span><b>DANS LA VITRE</b><small>Coin adverse, plus sûr</small></button>
-    </div>
+    <div class="aim-title">Smash chargé ! <em class="aim-hint">Visez la zone de rebond</em></div>
     <div class="aim-timer"><i></i></div>
   </div>
   <div id="youTag" hidden data-testid="you-tag">VOUS</div>
@@ -562,7 +552,7 @@ body.touch .lobby{top:calc(84px + env(safe-area-inset-top,0px));left:16px;right:
         </table>
         <div class="rulegrid">
           <div class="rule"><h3>Viser</h3><p>Le losange vert sur le terrain adverse montre où partira votre frappe. Déplacez-le avec <b>← →</b> ou le <b>joystick</b> au moment de frapper. Sans direction, la balle part en diagonale.</p></div>
-          <div class="rule"><h3>Smash ciblé</h3><p>Sur certains smashs, le jeu se fige et vous montre trois trajectoires : <b>POR 3</b> (la balle rebondit haut et sort sur le côté), <b>POR 4</b> (elle sort par le fond) ou <b>DANS LA VITRE</b> (plus sûr). Choisissez avec <b>← ↑ →</b> ou touchez l'option. Les sorties ne sont pas garanties : selon votre position, une sur deux à quatre sur cinq sort vraiment. Sinon, la balle reste en jeu.</p></div>
+          <div class="rule"><h3>Smash chargé</h3><p>Sur une balle haute près du filet, <b>chargez votre frappe</b> (Espace maintenu, ou pad maintenu) : le jeu se fige, la caméra passe derrière vous et vous <b>choisissez la zone de rebond</b>, au doigt, à la souris ou aux flèches. La trajectoire s'affiche avant de frapper. Avec beaucoup de puissance et une bonne zone, la balle peut sortir de la cage : <b>POR 3</b> par le côté, <b>POR 4</b> par le fond. Plus vous visez près d'une vitre ou du filet, plus le risque de faute augmente.</p></div>
         </div>
       </div>
 
@@ -1385,6 +1375,51 @@ const powerOutline=(()=>{ const g=new THREE.RingGeometry(0.7,0.79,48,1,Math.PI/2
   for(let i=0;i<48;i++) if(i%2===0) for(let j=0;j<6;j++) keep.push(I[i*6+j]);
   g.setIndex(keep); const m=new THREE.Mesh(g,basic(0x9fe3d2,{transparent:true,opacity:0.85,depthWrite:false,side:THREE.DoubleSide}));
   m.rotation.x=-Math.PI/2; m.position.y=0.019; m.visible=false; scene.add(m); return m; })();
+// ===== Aura de puissance (façon manga) : flammes qui montent autour du joueur pendant la charge, éclat à la frappe =====
+const AURA_VS='varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }';
+const AURA_FS=`uniform float uTime,uPow,uSpeed; uniform vec3 uColA,uColB; varying vec2 vUv;
+float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+float n(vec2 p){ vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1.,0.)),u.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),u.x),u.y); }
+void main(){ float t=uTime*uSpeed, y=vUv.y;
+  float k=n(vec2(vUv.x*9.,y*2.6-t*3.2))*.6+n(vec2(vUv.x*21.,y*5.5-t*5.7))*.4;
+  float base=pow(1.-y,1.35), f=smoothstep(.28,.85,k*base*1.7+base*.32);
+  vec3 c=mix(uColA,uColB,clamp(y*.9+k*.25,0.,1.)); float a=f*uPow;
+  gl_FragColor=vec4(c*a*1.7,a); }`;
+function auraLayer(rTop,rBot,h,speed){
+  const g=new THREE.CylinderGeometry(rTop,rBot,h,28,1,true); g.translate(0,h/2,0);
+  const m=new THREE.ShaderMaterial({vertexShader:AURA_VS,fragmentShader:AURA_FS,transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,
+    uniforms:{uTime:{value:0},uPow:{value:0},uSpeed:{value:speed},uColA:{value:new THREE.Color()},uColB:{value:new THREE.Color()}}});
+  m.forceSinglePass=true; return new THREE.Mesh(g,m);
+}
+const aura=new THREE.Group(); aura.visible=false; scene.add(aura);
+const auraLayers=[auraLayer(0.3,0.55,2.3,1),auraLayer(0.2,0.42,2.0,1.6)]; auraLayers.forEach(l=>aura.add(l));
+const SPARKS=40, sparkPos=new Float32Array(SPARKS*3), sparkSeed=[]; // étincelles qui montent en spirale
+for(let i=0;i<SPARKS;i++) sparkSeed.push({a:Math.random()*Math.PI*2, r:0.2+Math.random()*0.38, y:Math.random()*2.4, v:0.6+Math.random()*1.2});
+const sparkGeo=new THREE.BufferGeometry(); sparkGeo.setAttribute('position',new THREE.BufferAttribute(sparkPos,3));
+const sparkMat=new THREE.PointsMaterial({size:0.08,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending});
+const sparks=new THREE.Points(sparkGeo,sparkMat); sparks.frustumCulled=false; aura.add(sparks);
+const auraGlow=new THREE.Mesh(new THREE.CircleGeometry(1,40),new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+  map:canvasTex(128,128,(g,w,h)=>{ const gr=g.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2); gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(0.45,'rgba(255,255,255,.35)'); gr.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=gr; g.fillRect(0,0,w,h); })}));
+auraGlow.rotation.x=-Math.PI/2; auraGlow.position.y=0.025; aura.add(auraGlow);
+// couleurs : charge (cyan → vert-jaune), pleine puissance (or, façon super-guerrier), trop tard (rose)
+const AURA_A=[new THREE.Color(0x9fe3d2),new THREE.Color(0xffd23c),new THREE.Color(0xff6f9c)], AURA_B=[new THREE.Color(0xffffff),new THREE.Color(0xfff6c8),new THREE.Color(0xffd0dd)], AURA_LIME=new THREE.Color(0xd9ff3c), _ac=new THREE.Color();
+let auraBurst=0, auraBurstPl=null, auraBurstPw=0;
+function auraBlast(pl,pw){ if(state.demo) return; auraBurst=0.45; auraBurstPl=pl; auraBurstPw=pw; ripple(pl.pos.x,0.03,pl.pos.z,'floor',0xffd23c); }
+// pw : puissance 0 à 1 ; lvl : 0 = en charge, 1 = pleine puissance (moment parfait), 2 = trop tard
+function updateAura(dt,pl,pw,lvl){
+  let p=pw, scale=1;
+  if(auraBurst>0){ auraBurst-=dt; const u=1-Math.max(0,auraBurst)/0.45; pl=auraBurstPl; p=Math.max(p,auraBurstPw*(1-u)); scale=1+u*0.8; lvl=1; }
+  aura.visible=!!pl && p>0.04;
+  if(!aura.visible) return;
+  aura.position.set(pl.pos.x,0,pl.pos.z); aura.scale.set(scale,1+(scale-1)*0.5,scale);
+  const t=performance.now()/1000, flick=lvl===1?0.82+0.18*Math.sin(t*42):1;
+  _ac.copy(lvl===0?AURA_A[0]:AURA_A[lvl]); if(lvl===0) _ac.lerp(AURA_LIME,p*0.7);
+  for(const l of auraLayers){ const u=l.material.uniforms; u.uTime.value=t; u.uPow.value=(0.3+0.7*p)*flick; u.uColA.value.copy(_ac); u.uColB.value.copy(AURA_B[lvl]); }
+  for(let i=0;i<SPARKS;i++){ const sd=sparkSeed[i]; sd.y+=sd.v*dt*(0.6+2.2*p); if(sd.y>2.4) sd.y=0; sd.a+=dt*(1.2+2*p);
+    sparkPos[i*3]=Math.cos(sd.a)*sd.r; sparkPos[i*3+1]=sd.y; sparkPos[i*3+2]=Math.sin(sd.a)*sd.r; }
+  sparkGeo.attributes.position.needsUpdate=true; sparkMat.color.copy(_ac); sparkMat.opacity=Math.min(1,0.3+p); sparkMat.size=0.05+0.06*p;
+  auraGlow.material.color.copy(_ac); auraGlow.material.opacity=(0.25+0.6*p)*flick; auraGlow.scale.setScalar(0.7+0.6*p);
+}
 const targetMark=new THREE.Mesh(new THREE.RingGeometry(0.3,0.38,6),basic(0xff6f9c,{transparent:true,opacity:0.6,depthWrite:false,side:THREE.DoubleSide}));
 targetMark.rotation.x=-Math.PI/2; targetMark.position.y=0.02; scene.add(targetMark);
 // remplissage de l'hexagone : se remplit à l'approche de la balle, vire au vert-jaune quand c'est le moment idéal pour frapper
@@ -1421,12 +1456,14 @@ function play(k,o={}){
   else if(k==='glass'){ noiseHit(t,'bandpass',950*f,5,0.32*v/0.7,0.16); tone(t,330*f,250*f,0.16,0.22); }
   else if(k==='cheer'){ const mine=ME && o.w===ME.team; noiseHit(t,'bandpass',1150,0.6,mine?0.2:0.08,mine?1.5:0.8,0.25); }
 }
+// Vibration à la frappe : proportionnelle à la puissance chargée, triple impulsion à pleine puissance
+function hitBuzz(o){ const pw=o.pw||0; return pw>=0.95?[45,25,40]:pw>0.05?Math.round(14+32*pw):(o.v>0.9?20:12); }
 function buzz(ms){ try{ if(navigator.vibrate && navigator.userActivation?.hasBeenActive!==false) navigator.vibrate(ms); }catch(e){} } // Android ; iOS Safari ne donne pas accès au vibreur
 // Joue un son et le relaie aux invités ; o.pl = index du frappeur pour faire vibrer son téléphone
 function sfx(k,o={}){
-  if(NET.role==='host' && NET.live) netBroadcast({t:'sn',k,v:o.v,w:o.w,pl:o.pl});
+  if(NET.role==='host' && NET.live) netBroadcast({t:'sn',k,v:o.v,w:o.w,pl:o.pl,pw:o.pw});
   play(k,o);
-  if(k==='hit' && ALL[o.pl]===ME && ME.ctl==='local' && !state.demo) buzz(o.v>0.9?30:16);
+  if(k==='hit' && ALL[o.pl]===ME && ME.ctl==='local' && !state.demo) buzz(hitBuzz(o));
 }
 function setSound(on){ soundOn=on; try{ localStorage.setItem('fullmotiv-sound',on?'1':'0'); }catch(e){} const b=document.getElementById('soundBtn'); if(b) b.textContent=on?'Son : activé':'Son : coupé'; }
 function ripple(x,y,z,wall,c){
@@ -1761,7 +1798,7 @@ function contreVitreChance(pl){
   if(ball.p.y<1.2) return 0.4;        // balle basse qui part vers la vitre
   return 0.15;
 }
-// ===== Smash ciblé : POR 3 (sortie côté), POR 4 (sortie fond), DANS LA VITRE (coin, sûr) =====
+// ===== Smash gagnant de l'IA : POR 3 (sortie côté), POR 4 (sortie fond) =====
 function trickOutcome(p0,v,kick,team,path){
   const s={p:p0.clone(),v:v.clone(),outside:false,netTouched:false,rolling:false,kick};
   let res=null, bounced=false;
@@ -1848,16 +1885,16 @@ function doHit(pl,type,q,trick,forceCV,pw){
   swingAnim(pl, eff==='smash'||eff==='bandeja'?'smash':eff==='contre'?'lob':eff);
   if(state.perfect){ ripple(pl.pos.x,0.03,pl.pos.z,'floor',0xd9ff3c); callout('parfait',pl.pos,'mini'); feel(0.06,0); } // discret : au sol, sous le joueur
   else if(eff==='smash' && pl.human) feel(0.05,0.35);
-  if(pw>=0.5 && pl.human) feel(0.04,0.3);
+  if(pw>=0.5){ auraBlast(pl,pw); if(pl.human) feel(0.03+0.05*pw,0.15+0.45*pw); }
   if(pw>=0.5 && pl===ME && !state.demo) powerOk(true);
   if(pl===ME && !state.demo){ state.myHits=(state.myHits||0)+1; if(state.myHits===3) tip('charge'); }
-  sfx('hit',{pl:ALL.indexOf(pl),v:state.perfect||pw>0.6?1:eff==='smash'?1:eff==='lob'||eff==='contre'?0.55:0.75});
+  sfx('hit',{pl:ALL.indexOf(pl),pw:pl.human?pw:0,v:state.perfect||pw>0.6?1:eff==='smash'?1:eff==='lob'||eff==='contre'?0.55:0.75});
   if(eff==='contre'){ pl.faceBack=0.5; callout('CONTRE-VITRE !',p0,pl.team===0?'good':'info'); tip('contre'); }
   state.planT=0;
   for(const p of opps) p.react=DIFF[o===0?partnerDiff():settings.diff].react;
   if(pl.human && !state.demo){
     let label=null;
-    if(trick) label=trick.kind==='por3'?'SMASH POR 3':trick.kind==='por4'?'SMASH POR 4':'SMASH DANS LA VITRE';
+    if(trick) label=trick.kind==='por3'?'SMASH POR 3':trick.kind==='por4'?'SMASH POR 4':trick.kind==='zone'?(pw>=0.5?'SMASH PUISSANT':'SMASH !'):'SMASH DANS LA VITRE';
     else if(eff==='contre') label=null;
     else if(pw>=0.5 && eff!=='lob') label=eff==='smash'?'SMASH PUISSANT':eff==='bandeja'?'BANDEJA PUISSANTE':'COUP PUISSANT';
     else if(eff==='bandeja') label='BANDEJA';
@@ -1885,60 +1922,112 @@ function catchUp(t){
   return Math.min(1.9, 1+0.22*Math.max(0,gd)+(pd>=2?0.15:0)+(nothing?0.3:0));
 }
 function humanHit(pl,type,q){
-  if(type==='smash' && pl.ctl==='local' && !state.demo && ball.p.y>2.0 && Math.abs(ball.p.z)<6.2){
-    const now=performance.now()/1000;
-    const first=!state.aimCount;
-    if(first || (now-(state.lastAim||0)>20 && Math.random()<0.4)){ if(enterAim(pl,q)) return; }
-  }
+  // smash chargé : balle haute près du filet + coup chargé → ralenti, zoom et choix de la zone de rebond (pas en partie en ligne : on ne fige pas le temps des autres)
+  const pw=state.shotPower||0;
+  if(pw>=0.5 && pl===ME && pl.ctl==='local' && !state.demo && !NET.live && (type==='smash' || ball.p.y>2.05) && ball.p.y>1.9 && Math.abs(ball.p.z)<6.2){ enterAim(pl,q,pw); return; }
   doHit(pl,type,q);
 }
-const aimEl=document.getElementById('aim'), aimLines=[], aimLabels={};
-const AIM_COL={por3:0xff9fbe,por4:0x9fe3d2,vitre:0xffffff};
-function enterAim(pl,q){
-  const p0=ball.p.clone(), opts={};
-  for(const k of ['por3','por4','vitre']) opts[k]=solveTrick(p0,pl.team,k);
-  if(!opts.por3 && !opts.por4) return false;
-  state.aim={pl,q,opts,t:2.8,total:2.8}; state.aimCount=(state.aimCount||0)+1; state.lastAim=performance.now()/1000;
-  for(const k in opts){
-    const o=opts[k], btn=aimEl.querySelector(`[data-trick="${k}"]`);
-    btn.disabled=!o;
-    if(!o) continue;
-    const curve=new THREE.CatmullRomCurve3(o.pts);
-    const tube=new THREE.Mesh(new THREE.TubeGeometry(curve,Math.max(8,o.pts.length*2),0.05,5,false),basic(AIM_COL[k],{transparent:true,opacity:0.9,depthWrite:false}));
-    scene.add(tube); aimLines.push(tube);
-    const ring=new THREE.Mesh(new THREE.RingGeometry(0.28,0.4,20),basic(AIM_COL[k],{transparent:true,opacity:0.9,depthWrite:false,side:THREE.DoubleSide}));
-    ring.rotation.x=-Math.PI/2; ring.position.set(o.land.x,0.03,o.land.z); scene.add(ring); aimLines.push(ring);
-    aimLabels[k]=new V3(o.land.x,0.7,o.land.z);
-  }
-  aimEl.hidden=false; document.body.classList.add('aiming');
-  callout('SMASH !',p0,'good');
-  return true;
+// ===== Smash chargé =====
+const aimEl=document.getElementById('aim');
+const OUT_COL={por3:0xff9fbe,por4:0x9fe3d2,in:0xffffff,fault:0xff5a5a}, OUT_TXT={por3:'POR 3 possible',por4:'POR 4 possible',in:'SMASH',fault:'FAUTE'};
+const aimReticle=new THREE.Mesh(new THREE.RingGeometry(0.32,0.44,6),basic(0xff6f9c,{transparent:true,opacity:0.95,depthWrite:false,side:THREE.DoubleSide}));
+aimReticle.rotation.x=-Math.PI/2; aimReticle.visible=false; scene.add(aimReticle);
+const aimLand=new THREE.Mesh(new THREE.RingGeometry(0.22,0.3,24),basic(0xffffff,{transparent:true,opacity:0.95,depthWrite:false,side:THREE.DoubleSide}));
+aimLand.rotation.x=-Math.PI/2; aimLand.visible=false; scene.add(aimLand);
+let aimTube=null; const aimTubeMat=basic(0xffffff,{transparent:true,opacity:0.9,depthWrite:false});
+// Trajectoire pour une zone visée : plus de puissance = balle plus rapide et rebond plus haut (sortie possible par le côté ou le fond)
+function aimShot(p0,team,tx,tz,pw){
+  const v=solve(p0,tx,tz,0.62-0.2*pw,false), sp=Math.hypot(v.x,v.z); if(sp>24) v.multiplyScalar(24/sp);
+  const kick=1+1.25*Math.pow(pw,1.5), path={}, r=aimOutcome(p0,v,kick,team,path); // le rebond ne fait sortir la balle qu'avec une bonne zone ET beaucoup de puissance
+  return {v,kick,path,kind:r==='out-side'||r==='out-door'?'por3':r==='out-back'?'por4':r==='fault'?'fault':'in'};
 }
-function chooseAim(kind){
-  const A=state.aim; if(!A) return;
-  state.aim=null; aimEl.hidden=true; document.body.classList.remove('aiming');
-  for(const l of aimLines){ scene.remove(l); l.geometry.dispose(); l.material.dispose(); } aimLines.length=0; for(const k in aimLabels) delete aimLabels[k];
+// Issue d'un smash visé : faute seulement avant le rebond (filet, vitre, dehors) ; après le rebond, une balle qui revient vers le filet reste un bon coup
+function aimOutcome(p0,v,kick,team,path){
+  const s={p:p0.clone(),v:v.clone(),outside:false,netTouched:false,rolling:false,kick};
+  let res=null, bounced=false;
+  const cb=(ty,d)=>{ if(res) return;
+    if(ty==='floor'){ if(!bounced){ if(sideOf(d.z)===team) res='fault'; else { bounced=true; path.land=new V3(d.x,0,d.z); } } else res='in'; }
+    else if(ty==='wall'){ if(!bounced) res='fault'; }
+    else if(ty==='out') res=bounced?('out-'+d.wall):'fault';
+    else if(ty==='net' && !bounced) res='fault';
+    else if(ty==='cross' && bounced) res='in'; };
+  path.pts=[];
+  for(let i=0;i<1300 && !res;i++){ integrate(s,1/360,cb); if(i%9===0) path.pts.push(s.p.clone()); }
+  return res||'in';
+}
+function aimClamp(A){ const od=teamDir(1-A.pl.team), lim=CW-0.15; A.tx=clamp(A.tx,-lim,lim); A.tz=od*clamp(A.tz*od,1.0,9.8); }
+function enterAim(pl,q,pw){
+  const od=teamDir(1-pl.team);
+  state.aim={pl,q,pw,p0:ball.p.clone(),t:2.6,total:2.6,tx:clamp(pl.pos.x*0.3,-2,2),tz:od*6.2,dirty:true,since:1,drag:false,shot:null};
+  camAimOn(pl);
+  aimEl.hidden=false; document.body.classList.add('aiming');
+  aimEl.querySelector('.aim-hint').textContent=document.body.classList.contains('touch')?'Glissez le doigt sur le terrain adverse, relâchez pour smasher':'Visez à la souris ou aux flèches · clic ou Espace pour smasher';
+  callout('SMASH CHARGÉ !',ball.p,'good'); feel(0,0.25);
+  track('charged_smash_open',{power:Math.round(pw*100)});
+}
+function aimRefresh(){
+  const A=state.aim; A.shot=aimShot(A.p0,A.pl.team,A.tx,A.tz,A.pw); A.dirty=false; A.since=0;
+  if(aimTube){ scene.remove(aimTube); aimTube.geometry.dispose(); aimTube=null; }
+  const pts=A.shot.path.pts; if(pts && pts.length>2){ aimTube=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),Math.max(8,pts.length*2),0.045,5,false),aimTubeMat); scene.add(aimTube); }
+  const col=OUT_COL[A.shot.kind]; aimTubeMat.color.setHex(col); aimLand.material.color.setHex(col);
+  const L=A.shot.path.land; aimLand.visible=!!L; if(L) aimLand.position.set(L.x,0.035,L.z);
+}
+function aimClear(){
+  if(aimTube){ scene.remove(aimTube); aimTube.geometry.dispose(); aimTube=null; }
+  aimReticle.visible=aimLand.visible=false; aimEl.hidden=true; document.body.classList.remove('aiming');
   document.querySelectorAll('.aim-tag').forEach(e=>e.remove());
-  const o=kind && A.opts[kind];
-  if(!o){ doHit(A.pl,'smash',A.q); return; }
-  const t={...o, ok:o.kind!=='vitre'};
-  // exécution : un smash ciblé n'est pas garanti (une part retombe dans le terrain)
-  if(o.kind!=='vitre' && Math.random()<0.18+(1-A.q)*0.25){ t.kick=1+(o.kick-1)*0.45; t.ok=false; }
-  doHit(A.pl,'smash',A.q,t);
+}
+function aimCancel(){ if(!state.aim) return; state.aim=null; aimClear(); camAimOff(true); }
+function fireAim(){
+  const A=state.aim; if(!A) return;
+  state.aim=null; aimClear(); camAimOff();
+  // exécution : légère imprécision, plus forte quand on vise près des murs ou du filet
+  const az=Math.abs(A.tz), edge=Math.min(CW-Math.abs(A.tx),10-az,az-1.0), sig=0.12+(1-A.q)*0.25+(edge<0.8?0.3*(0.8-edge)/0.8:0);
+  const s=aimShot(A.p0,A.pl.team,A.tx+gauss()*sig,A.tz+gauss()*sig*0.8,A.pw);
+  track('charged_smash',{kind:s.kind,power:Math.round(A.pw*100)});
+  doHit(A.pl,'smash',A.q,{v:s.v,kick:s.kick,ok:s.kind==='por3'||s.kind==='por4',kind:s.kind==='por3'||s.kind==='por4'?s.kind:'zone'},false,A.pw);
 }
 function updateAim(dt){
-  const A=state.aim; A.t-=dt;
+  const A=state.aim; A.t-=dt; A.since+=dt;
   aimEl.querySelector('.aim-timer i').style.width=Math.max(0,A.t/A.total*100)+'%';
-  for(const k in aimLabels){
-    if(!A.opts[k]) continue;
-    let tag=document.querySelector(`.aim-tag[data-k="${k}"]`);
-    if(!tag){ tag=document.createElement('div'); tag.className='aim-tag'; tag.dataset.k=k; tag.textContent=k==='por3'?'POR 3':k==='por4'?'POR 4':'VITRE'; tag.style.borderColor='#'+AIM_COL[k].toString(16).padStart(6,'0'); callEl.appendChild(tag); }
-    _v.copy(aimLabels[k]).project(camera);
-    tag.style.left=((_v.x*0.5+0.5)*stage.clientWidth)+'px'; tag.style.top=((-_v.y*0.5+0.5)*stage.clientHeight)+'px';
+  const m=readMove(); if(m.x||m.z){ A.tx+=m.x*6*dt; A.tz+=m.z*6*dt; aimClamp(A); A.dirty=true; } // flèches, ZQSD ou joystick
+  if(A.dirty && A.since>0.05) aimRefresh();
+  aimReticle.visible=true; aimReticle.position.set(A.tx,0.04,A.tz); aimReticle.rotation.z+=dt*3;
+  if(A.shot && A.shot.path.land){
+    let tag=document.querySelector('.aim-tag'); if(!tag){ tag=document.createElement('div'); tag.className='aim-tag'; callEl.appendChild(tag); }
+    tag.textContent=OUT_TXT[A.shot.kind]; tag.style.borderColor='#'+OUT_COL[A.shot.kind].toString(16).padStart(6,'0');
+    _v.copy(A.shot.path.land).setY(0.6).project(camera); tag.style.left=((_v.x*0.5+0.5)*stage.clientWidth)+'px'; tag.style.top=((-_v.y*0.5+0.5)*stage.clientHeight)+'px';
   }
-  if(A.t<=0) chooseAim(null);
+  if(A.t<=0) fireAim();
 }
-aimEl.querySelectorAll('.aim-opt').forEach(b=>b.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); chooseAim(b.dataset.trick); }));
+// visée au doigt ou à la souris : point du sol sous le pointeur
+const aimRay=new THREE.Raycaster(), aimPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0), aimNdc=new THREE.Vector2(), aimHit=new THREE.Vector3();
+function aimPointer(e){
+  const A=state.aim, r=renderer.domElement.getBoundingClientRect();
+  aimNdc.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1); aimRay.setFromCamera(aimNdc,camera);
+  if(aimRay.ray.intersectPlane(aimPlane,aimHit)){ A.tx=aimHit.x; A.tz=aimHit.z; aimClamp(A); A.dirty=true; A.since=1; }
+}
+stage.addEventListener('pointerdown',e=>{ if(!state.aim) return; e.preventDefault(); e.stopImmediatePropagation(); state.aim.drag=true; aimPointer(e); },true);
+stage.addEventListener('pointermove',e=>{ if(state.aim && (e.pointerType==='mouse' || state.aim.drag)) aimPointer(e); });
+window.addEventListener('pointerup',e=>{ if(!state.aim || !state.aim.drag) return; aimPointer(e); fireAim(); },true);
+// Caméra : zoom rapide derrière l'épaule du joueur, tout le camp adverse en vue ; retour en douceur après la frappe
+const camAim={k:0,dir:0,on:false,bp:new THREE.Vector3(),bq:new THREE.Quaternion(),ap:new THREE.Vector3(),aq:new THREE.Quaternion()};
+function camAimOn(pl){
+  const sd=teamDir(pl.team), tz=-sd*5.5;
+  const hf=2*Math.atan(Math.tan(camera.fov*Math.PI/360)*camera.aspect), D=Math.max(9.5,(CW+0.8)/Math.tan(hf/2)+1,5.5+Math.abs(pl.pos.z)+3.8); // recul : les deux vitres latérales en vue, et toujours derrière le joueur
+  camAim.bp.copy(camera.position); camAim.bq.copy(camera.quaternion);
+  camAim.ap.set(pl.pos.x*0.5,0.36*D,tz+sd*D);
+  const o=new THREE.PerspectiveCamera(); o.position.copy(camAim.ap); o.lookAt(0,0,tz); camAim.aq.copy(o.quaternion); // convention caméra : elle regarde vers -Z
+  camAim.dir=1; camAim.on=true;
+}
+function camAimOff(now){ camAim.dir=-1; if(now){ camAim.k=0; camAimStep(0); } }
+function camAimStep(dt){
+  if(!camAim.on) return;
+  camAim.k=clamp(camAim.k+camAim.dir*dt/(camAim.dir>0?0.28:0.4),0,1);
+  const e=camAim.k*camAim.k*(3-2*camAim.k);
+  camera.position.lerpVectors(camAim.bp,camAim.ap,e); camera.quaternion.slerpQuaternions(camAim.bq,camAim.aq,e);
+  if(camAim.dir<0 && camAim.k<=0) camAim.on=false;
+}
 function aiShot(pl){
   const y=ball.p.y, near=Math.abs(ball.p.z)<5;
   const opps=players.filter(p=>p.team!==pl.team);
@@ -2055,9 +2144,9 @@ relabelKeys();
 window.addEventListener('keydown',e=>{
   if(e.target && e.target.closest && e.target.closest('input,textarea,select')) return; // saisie d'un prénom : pas de raccourcis du jeu
   learnLayout(e);
-  if(state.aim){
-    const m={ArrowLeft:'por3',KeyA:'por3',Digit1:'por3',ArrowUp:'por4',KeyW:'por4',Digit2:'por4',Space:'por4',ArrowRight:'vitre',KeyD:'vitre',Digit3:'vitre'}[e.code];
-    if(m){ e.preventDefault(); if(!e.repeat && state.aim.opts[m]) chooseAim(m); }
+  if(state.aim){ // smash chargé : flèches / ZQSD pour viser, Espace, Entrée ou E pour frapper
+    if(['Space','Enter','KeyE','KeyK','KeyL'].includes(e.code)){ e.preventDefault(); if(!e.repeat) fireAim(); return; }
+    if(KEYMAP[e.code]){ keys[KEYMAP[e.code]]=true; e.preventDefault(); }
     return;
   }
   if(KEYMAP[e.code]){ keys[KEYMAP[e.code]]=true; e.preventDefault(); }
@@ -2331,6 +2420,8 @@ function updateVisuals(dt){
       const sweet=held>=CH_FULL-0.1 && held<=CH_LATE, late=held>CH_LATE;
       powerRing.material.color.copy(late?PW_COL[2]:sweet?PW_COL[1]:PW_COL[0]).lerp(PW_COL[1],sweet||late?0:pw*0.5);
       if(sweet) powerRing.scale.setScalar(1+0.05*Math.sin(tClock*30)); else powerRing.scale.setScalar(1); }
+    if(state.aim) updateAura(1/60,state.aim.pl,state.aim.pw,state.aim.pw>=0.95?1:0); // pendant le ralenti, l'aura continue de brûler
+    else updateAura(dt,powerRing.visible?h:null,pw,held>CH_LATE?2:held>=CH_FULL-0.1?1:0);
     const incoming=!state.demo && state.mode==='rally' && R.live && R.lastHitter!==h.team && h.assigned && !!h.intercept;
     powerOutline.visible=incoming && !powerRing.visible; if(powerOutline.visible) powerOutline.position.set(h.pos.x,0.019,h.pos.z);
     // 3. apprentissage sur le moment : les premières balles qui arrivent, tant qu'aucun coup puissant n'a été réussi
@@ -2459,7 +2550,7 @@ function applyRoles(){
   }
 }
 function startMatch(){
-  endPractice(); readSettings(); setLayout(); randomSurface(); randomKits(); state.aimCount=0; state.lastAim=0; state.demo=false; state.paused=false; resetScore();
+  endPractice(); readSettings(); setLayout(); randomSurface(); randomKits(); aimCancel(); state.demo=false; state.paused=false; resetScore();
   applyRoles();
   menuEl.hidden=true; endEl.hidden=true; pauseEl.hidden=true; hudEl.hidden=false;
   callEl.innerHTML='';
@@ -2468,6 +2559,7 @@ function startMatch(){
   banner(TEAM[0]+' – '+TEAM[1], (SINGLE?'1 contre 1 · ':'')+(settings.format==='quick'?'Match rapide · 1 set':'Match complet · 2 sets gagnants'),1800);
 }
 function toMenu(){
+  aimCancel();
   endPractice(); setLayout();
   state.demo=true; state.paused=false; applyRoles(); resetScore(); helpEl.hidden=true;
   hudEl.hidden=true; pauseEl.hidden=true; endEl.hidden=true; menuEl.hidden=false; bannerEl.hidden=true; document.getElementById('hint').hidden=true; document.body.classList.remove('serving');
@@ -2743,7 +2835,7 @@ function guestOnData(m){
   else if(m.t==='c'){ const cls=ME.team===1?({good:'bad',bad:'good'}[m.cls]||m.cls):m.cls; callout(m.text,new V3(m.x,m.y,m.z),cls); }
   else if(m.t==='bn'){ banner(m.main,m.sub,m.ms); }
   else if(m.t==='r'){ ripple(m.x,m.y,m.z,m.wall,m.c); }
-  else if(m.t==='sn'){ play(m.k,m); if(m.k==='hit' && ALL[m.pl]===ME) buzz(m.v>0.9?30:16); }
+  else if(m.t==='sn'){ play(m.k,m); if(m.k==='hit' && ALL[m.pl]===ME) buzz(hitBuzz(m)); }
   else if(m.t==='end'){ guestEnd(m); }
   else if(m.t==='bye'){ guestHostLeft(); }
 }
@@ -2887,6 +2979,7 @@ function frame(now){
   else if(!state.paused && state.mode!=='idle') update(dt);
   else if(state.mode==='idle') updateVisuals(dt);
   if(NET.role==='host' && NET.live && now-NET.sentAt>50){ NET.sentAt=now; netBroadcast(snapshot()); }
+  camAimStep(Math.min(0.05,ms/1000));
   let ox=0, oy=0;
   if(state.trauma>0){ // bruit continu (somme de sinus) plutôt que des sauts aléatoires : secousse franche mais lisible
     state.trauma=Math.max(0,state.trauma-dt*1.6); const a=state.trauma*state.trauma*0.35, t=now/1000;
