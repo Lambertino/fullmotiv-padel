@@ -501,12 +501,17 @@ body.touch .lobby{top:calc(84px + env(safe-area-inset-top,0px));left:16px;right:
 
   <div id="iosInstall" class="overlay solid" hidden data-testid="ios-install">
     <div class="panel">
-      <div class="eyebrow">Sur iPhone et iPad</div>
+      <div class="eyebrow" id="installEyebrow">Sur iPhone et iPad</div>
       <h2 class="h2">Installer le jeu</h2>
-      <ol class="steps">
+      <ol class="steps" id="stepsIOS">
         <li><b>1</b><span>Touchez <svg class="ios-share" viewBox="0 0 18 22" aria-label="Partager"><path d="M9 1v13M4.5 5.5 9 1l4.5 4.5" fill="none" stroke="#9fe3d2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 9H3a1.5 1.5 0 0 0-1.5 1.5v8A1.5 1.5 0 0 0 3 20h12a1.5 1.5 0 0 0 1.5-1.5v-8A1.5 1.5 0 0 0 15 9h-2.5" fill="none" stroke="#9fe3d2" stroke-width="1.8" stroke-linecap="round"/></svg> <strong>Partager</strong>, en bas de Safari (en haut sur iPad).</span></li>
         <li><b>2</b><span>Faites défiler, puis touchez <strong>Sur l'écran d'accueil</strong>.</span></li>
         <li><b>3</b><span>Touchez <strong>Ajouter</strong> : Fullmotiv s'ouvre ensuite en plein écran, comme une application.</span></li>
+      </ol>
+      <ol class="steps" id="stepsAndroid" hidden>
+        <li><b>1</b><span>Ouvrez le menu du navigateur : <strong>⋮</strong> en haut à droite (Chrome, Firefox) ou <strong>≡</strong> en bas (Samsung Internet).</span></li>
+        <li><b>2</b><span>Touchez <strong>Installer l'application</strong> ou <strong>Ajouter à l'écran d'accueil</strong>.</span></li>
+        <li><b>3</b><span>Confirmez : Fullmotiv s'ouvre ensuite en plein écran, comme une application.</span></li>
       </ol>
       <div class="row"><button class="cta" id="iosInstallOk">C'est noté</button></div>
     </div>
@@ -2648,13 +2653,16 @@ document.getElementById('menuBtn').addEventListener('click',()=>{ if(NET.role) r
 /* ===================== application installable (PWA) ===================== */
 // Le jeu s'installe sur l'écran d'accueil : plein écran, icône Fullmotiv, démarrage rapide (sw.js garde la 3D en cache).
 const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+const isAndroid=/Android/.test(navigator.userAgent);
+const inAppBrowser=/; wv\)|Instagram|FBAN|FBAV|FB_IAB|WhatsApp|Line\//.test(navigator.userAgent); // navigateurs intégrés aux applis : pas d'installation possible
 const displayMode=()=>matchMedia('(display-mode: fullscreen)').matches?'fullscreen':matchMedia('(display-mode: standalone)').matches||navigator.standalone?'standalone':'browser';
 const installed=()=>displayMode()!=='browser';
-const installPlatform=()=>isIOS?'ios':document.body.classList.contains('touch')||matchMedia('(pointer: coarse)').matches?'android':'desktop';
+const installPlatform=()=>isIOS?'ios':isAndroid?'android':'desktop';
 let installPrompt=null, installShown=false;
 const installBtn=document.getElementById('installBtn'), iosInstallEl=document.getElementById('iosInstall');
 function updateInstallBtn(){
-  const can=!installed() && (!!installPrompt || (isIOS && /Safari|CriOS|FxiOS/.test(navigator.userAgent)));
+  // invite du navigateur si elle existe ; sinon, sur iPhone/iPad et Android, une aide pas à pas (menu du navigateur)
+  const can=!installed() && !inAppBrowser && (!!installPrompt || isIOS || isAndroid);
   installBtn.hidden=!can;
   if(can && !installShown && !menuEl.hidden){ installShown=true; track('install_cta_shown',{platform:installPlatform()}); }
 }
@@ -2663,7 +2671,11 @@ addEventListener('appinstalled',()=>{ installPrompt=null; updateInstallBtn(); tr
 installBtn.addEventListener('click',async()=>{
   track('install_cta_click',{platform:installPlatform()});
   if(installPrompt){ const p=installPrompt; installPrompt=null; p.prompt(); try{ const r=await p.userChoice; track('install_prompt_result',{outcome:r.outcome,platform:installPlatform()}); }catch(e){} updateInstallBtn(); }
-  else if(isIOS){ iosInstallEl.hidden=false; track('ios_install_help_open'); }
+  else if(isIOS || isAndroid){
+    document.getElementById('installEyebrow').textContent=isIOS?'Sur iPhone et iPad':'Sur Android';
+    document.getElementById('stepsIOS').hidden=!isIOS; document.getElementById('stepsAndroid').hidden=isIOS;
+    iosInstallEl.hidden=false; track('install_help_open',{platform:installPlatform()});
+  }
 });
 document.getElementById('iosInstallOk').addEventListener('click',()=>{ iosInstallEl.hidden=true; });
 if('serviceWorker' in navigator && (location.protocol==='https:' || location.hostname==='localhost')) addEventListener('load',()=>{ navigator.serviceWorker.register('sw.js').catch(()=>{}); });
