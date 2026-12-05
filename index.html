@@ -858,7 +858,7 @@ function watchPerf(ms){
   perf.n++; perf.sum+=ms;
   if(perf.n<90) return;
   const avg=perf.sum/perf.n; perf.n=0; perf.sum=0;
-  if(avg>25){ Q--; perf.wait=1.5; try{ localStorage.setItem('fullmotiv-q',String(Q)); }catch(e){} applyQuality(); }
+  if(avg>20){ Q--; perf.wait=1.5; try{ localStorage.setItem('fullmotiv-q',String(Q)); }catch(e){} applyQuality(); }
 }
 
 const mat = (c, o) => new THREE.MeshStandardMaterial(Object.assign({color:c, roughness:0.6, metalness:0.02}, o||{}));
@@ -959,7 +959,12 @@ function randomSurface(){ let i; do{ i=Math.random()*SURFACES.length|0; } while(
 // Terrain (sol, lignes, vitres, grillage, filet, sponsors) : reconstruit quand on passe du double au simple.
 let courtG=null;
 function buildCourt(W){
-  if(courtG){ scene.remove(courtG); courtG.traverse(o=>{ if(o.geometry) o.geometry.dispose(); }); }
+  if(courtG){ // ancien terrain : géométries, matières et textures libérées (sinon ~9 textures perdues en mémoire graphique à chaque reconstruction)
+    scene.remove(courtG); const mats=new Set();
+    courtG.traverse(o=>{ if(o.geometry) o.geometry.dispose(); if(o.isMesh) for(const m of [o.material,o.userData.fadeMat,o.userData.baseMat]) if(m) [].concat(m).forEach(x=>mats.add(x)); });
+    for(const m of mats){ for(const k of ['map','normalMap']) if(m[k]) m[k].dispose(); m.dispose(); }
+    for(const [k,m] of DECAL_MATS) if(mats.has(m)) DECAL_MATS.delete(k);
+  }
   courtG=new THREE.Group(); scene.add(courtG); host=courtG;
   const add=m=>{ courtG.add(m); return m; };
   // court floor — big diamond tiles like a broadcast court
@@ -1214,7 +1219,7 @@ function dressPlayer(pl, shirt, shorts){
   const c=new THREE.Color();
   pl.parts.g.traverse(o=>{ const R=o.isMesh && o.geometry.userData.ranges; if(!R || !R.length) return; const A=o.geometry.attributes.color;
     for(const r of R){ c.setHex(r.role==='shirt'?shirt:shorts); for(let i=r.s;i<r.s+r.n;i++) A.setXYZ(i,c.r,c.g,c.b); } A.needsUpdate=true; });
-  const n=pl.parts.num; n.material.map.dispose(); n.material.map=numberTex(pl.parts.number,'#'+new THREE.Color(shorts).getHexString()); n.material.needsUpdate=true;
+  const n=pl.parts.num; n.material.map.dispose(); n.material.map=numberTex(pl.parts.number,'#'+new THREE.Color(shorts).getHexString());
 }
 function setKits(a,b){
   KIT=[a,b];
@@ -1239,6 +1244,7 @@ function paintAvatars(){
 }
 function teamNames(){
   TEAM[0]=SINGLE?(myName()||'Vous'):KITS[KIT[0]].name; TEAM[1]=SINGLE?'Adversaire':KITS[KIT[1]].name;
+  if(SINGLE && NET.live && NET.slots.length){ TEAM[0]=(NET.slots[0]&&NET.slots[0].name)||'Joueur 1'; TEAM[1]=(NET.slots[1]&&NET.slots[1].name)||'Adversaire'; }
   [0,1].forEach(t=>{ const r=document.getElementById('srv'+t); if(r) r.parentNode.lastChild.textContent=TEAM[t]; });
 }
 // Raquette : tête en goutte + cœur ouvert vers le manche, comme les vraies (≈ 46 × 26 cm avec le grip).
@@ -1581,7 +1587,7 @@ function integrate(s, dt, cb){
     }
   }
   if(!s.outside){
-    for(const sg of [1,-1]){
+    for(let sg=1; sg>=-1; sg-=2){
       if(sg*p.x>CW-BR && sg*v.x>0){
         const hz=sideHeights(p.z), az=Math.abs(p.z);
         if(az>DOOR0 && az<DOOR1 && p.y<DOOR_H){ s.outside=true; cb&&cb('out',{wall:'door'}); } // sortie par l'ouverture
@@ -1606,10 +1612,11 @@ function simulate(maxT){
     else if(type==='floor'){ if(side===sideOf(d.z)){ b++; if(!first) first={x:d.x,z:d.z}; if(b>=2) dead=true; } else dead=true; }
     else if(type==='out') dead=true;
   };
-  const out=[], dt=1/120;
-  for(let i=0;i<maxT/dt && !dead;i++){ integrate(s,dt,cb); if(i%2===1) out.push({t:(i+1)*dt,x:s.p.x,y:s.p.y,z:s.p.z,side,b,g:gl}); }
-  return {samples:out, first};
+  const out=SIM_POOLS[simFlip^=1], dt=1/120; let n=0; // deux réserves en alternance : la prédiction précédente reste valable pendant le calcul
+  for(let i=0;i<maxT/dt && !dead;i++){ integrate(s,dt,cb); if(i%2===1){ const o=out[n]||(out[n]={}); o.t=(i+1)*dt; o.x=s.p.x; o.y=s.p.y; o.z=s.p.z; o.side=side; o.b=b; o.g=gl; n++; } }
+  out.n=n; return {samples:out, first};
 }
+const SIM_POOLS=[[],[]]; let simFlip=0;
 
 /* ===================== rules ===================== */
 const R={live:false,isServe:true,serveNum:1,server:null,receiver:null,serveRight:true,lastHitter:-1,crossed:false,bounces:0,touchedNet:false,glass:false};
@@ -1839,6 +1846,7 @@ function executeServe(){
   const v=solve(p0,tx,tz,T, Math.random()<(s.human?(type==='smash'?0.07:0.025):0.03));
   ball.v.copy(v); ball.kick=0; ball.netTouched=false; ball.rolling=false; ball.outside=false;
   R.lastHitter=s.team; R.crossed=false; R.bounces=0; R.isServe=true; R.touchedNet=false; R.live=true;
+  ball.trick=null; ball.trickSave=false; R.glass=false; R.gh=0; R.gw=''; state.hitId++; // rien ne reste du point précédent : un POR 3/4 sorti ne bloquait plus le retour de service de l'IA
   swingAnim(s,'volley'); sfx('hit',{pl:ALL.indexOf(s),v:type==='smash'?1:0.75});
   state.mode='rally'; state.planT=0;
   for(const p of players) if(p.team===o) p.react=0.1;
@@ -1877,15 +1885,17 @@ function swingAnim(pl,type){ pl.swing=0.32; pl.swingType=type; }
 // elle rebondit dessus et repasse le filet. Légal sur la vitre, faute sur son propre grillage.
 function solveContreVitre(p0, team, tx, tzAbs){
   const sd=teamDir(team); let best=null;
+  const s={p:new V3(), v:new V3(), outside:false, netTouched:false, rolling:false};
+  let glass, ok, land, crossed, t;
+  const cb=(type,d)=>{
+    if(type==='wall'){ if(!crossed){ if(d.kind==='glass' && d.wall==='back' && d.side===team) glass=true; else ok=false; } }
+    else if(type==='net' || type==='out') ok=false;
+    else if(type==='cross') crossed=true;
+    else if(type==='floor' && !land) land={z:d.z,t};
+  };
   for(let vzb=4; vzb<=18; vzb+=1) for(let vy=2.5; vy<=12; vy+=0.5){
-    const s={p:p0.clone(), v:new V3(0,vy,sd*vzb), outside:false, netTouched:false, rolling:false};
-    let glass=false, ok=true, land=null, crossed=false, t=0;
-    const cb=(type,d)=>{
-      if(type==='wall'){ if(!crossed){ if(d.kind==='glass' && d.wall==='back' && d.side===team) glass=true; else ok=false; } }
-      else if(type==='net' || type==='out') ok=false;
-      else if(type==='cross') crossed=true;
-      else if(type==='floor' && !land) land={z:d.z,t};
-    };
+    s.p.copy(p0); s.v.set(0,vy,sd*vzb); s.outside=s.netTouched=s.rolling=false; s.kick=0;
+    glass=false; ok=true; land=null; crossed=false; t=0;
     for(let i=0;i<480 && ok && !land;i++){ integrate(s,1/120,cb); t+=1/120; }
     if(!ok || !glass || !crossed || !land || sideOf(land.z)===team) continue;
     const err=Math.abs(Math.abs(land.z)-tzAbs)+0.06*(vzb+vy); // à précision égale, le coup le plus lent est le moins risqué
@@ -1906,7 +1916,7 @@ function contreVitreChance(pl){
   return 0.15;
 }
 // ===== Smash gagnant de l'IA : POR 3 (sortie côté), POR 4 (sortie fond) =====
-function trickOutcome(p0,v,kick,team,path){
+function trickOutcome(p0,v,kick,team,path,noPts){
   const s={p:p0.clone(),v:v.clone(),outside:false,netTouched:false,rolling:false,kick};
   let res=null, bounced=false;
   const cb=(ty,d)=>{ if(res) return;
@@ -1914,22 +1924,24 @@ function trickOutcome(p0,v,kick,team,path){
     else if(ty==='wall'){ if(!bounced) res='fault'; else if(d.kind==='glass' && !path.glass) path.glass=true; }
     else if(ty==='out') res=bounced?('out-'+d.wall):'fault';
     else if(ty==='net') res='fault'; };
-  path.pts=[];
-  for(let i=0;i<1300 && !res;i++){ integrate(s,1/360,cb); if(i%9===0) path.pts.push(s.p.clone()); } // pas fin : même résultat que la physique du jeu
+  path.pts=noPts?null:[];
+  for(let i=0;i<1300 && !res;i++){ integrate(s,1/360,cb); if(!noPts && i%9===0) path.pts.push(s.p.clone()); } // pas fin : même résultat que la physique du jeu
   if(!res) res='alive';
   return res;
 }
 function solveTrick(p0, team, kind){
-  const od=teamDir(1-team), side=(Math.abs(input.x)>0.2?Math.sign(input.x):(Math.sign(-p0.x)||1));
+  const t0=performance.now(); // recherche bornée : jamais plus de ~3 ms dans l'image de la frappe
+  const od=teamDir(1-team), side=(Math.sign(-p0.x)||1); // côté opposé à la frappe (avant : lisait par erreur le joystick du joueur)
   const kicks = kind==='vitre'?[1]:[1.5,1.7,1.9,2.1,2.3,2.5,2.7,2.9];
   const zs = kind==='por3'?[2.8,3.6,4.4]:kind==='por4'?[5.0,5.6,6.2,6.8,7.4]:[8.2,8.6];
   const txs = kind==='por3'?[CW-2.6,CW-1.9,CW-1.2].map(x=>side*Math.max(0.6,x)):[kind==='por4'?side*Math.min(1,CW-1.5):side*(CW-0.7)];
   for(const kick of kicks) for(const tx of txs) for(const zz of zs) for(let T=0.24;T<=(kind==='vitre'?0.8:kind==='por4'?0.64:0.52);T+=0.04){
     const v=solve(p0,tx,od*zz,T,false); if(Math.hypot(v.x,v.z)>24) continue; const path={}; // vitesse réaliste (≤ 24 m/s)
-    const r=trickOutcome(p0,v,kick,team,path);
+    if(performance.now()-t0>3) return null;
+    const r=trickOutcome(p0,v,kick,team,path,true);
     let ok = kind==='por3' ? (r==='out-side'||r==='out-door') : kind==='por4' ? r==='out-back' : (r!=='fault' && path.glass);
-    if(ok && kind!=='vitre') ok = [[0.94,1],[1,0.97],[1,1.03]].every(([km,vm])=>trickOutcome(p0,v.clone().multiplyScalar(vm),kick*km,team,{})===r); // marge : la sortie doit tenir malgré de petites variations
-    if(ok) return {v,kick,pts:path.pts,land:path.land,kind};
+    if(ok && kind!=='vitre') ok = [[0.94,1],[1,0.97],[1,1.03]].every(([km,vm])=>trickOutcome(p0,v.clone().multiplyScalar(vm),kick*km,team,{},true)===r); // marge : la sortie doit tenir malgré de petites variations
+    if(ok){ const pp={}; trickOutcome(p0,v,kick,team,pp); return {v,kick,pts:pp.pts,land:path.land,kind}; }
   }
   return null;
 }
@@ -2064,8 +2076,9 @@ function aimOutcome(p0,v,kick,team,path){
 }
 function aimClamp(A){ const od=teamDir(1-A.pl.team), lim=CW-0.15; A.tx=clamp(A.tx,-lim,lim); A.tz=od*clamp(A.tz*od,1.0,9.8); }
 function enterAim(pl,q,pw){
+  const perfect=state.perfect;
   const od=teamDir(1-pl.team);
-  state.aim={pl,q,pw,p0:ball.p.clone(),t:2.6,total:2.6,tx:clamp(pl.pos.x*0.3,-2,2),tz:od*6.2,dirty:true,since:1,drag:false,shot:null};
+  state.aim={pl,q,pw,perfect,p0:ball.p.clone(),t:2.6,total:2.6,tx:clamp(pl.pos.x*0.3,-2,2),tz:od*6.2,dirty:true,since:1,drag:false,shot:null};
   camAimOn(pl);
   aimEl.hidden=false; document.body.classList.add('aiming');
   aimEl.querySelector('.aim-hint').textContent=document.body.classList.contains('touch')?'Glissez le doigt sur le terrain adverse, relâchez pour smasher':'Visez à la souris ou aux flèches · clic ou Espace pour smasher';
@@ -2092,13 +2105,14 @@ function fireAim(){
   const az=Math.abs(A.tz), edge=Math.min(CW-Math.abs(A.tx),10-az,az-1.0), sig=0.12+(1-A.q)*0.25+(edge<0.8?0.3*(0.8-edge)/0.8:0);
   const s=aimShot(A.p0,A.pl.team,A.tx+gauss()*sig,A.tz+gauss()*sig*0.8,A.pw);
   track('charged_smash',{kind:s.kind,power:Math.round(A.pw*100)});
-  doHit(A.pl,'smash',A.q,{v:s.v,kick:s.kick,ok:s.kind==='por3'||s.kind==='por4',kind:s.kind==='por3'||s.kind==='por4'?s.kind:'zone'},false,A.pw);
+  state.perfect=!!A.perfect;
+  doHit(A.pl,'smash',A.q,{v:s.v,kick:s.kick,ok:s.kind==='por3'||s.kind==='por4',kind:s.kind==='por3'||s.kind==='por4'?s.kind:'zone'},false,A.pw); state.perfect=false;
 }
 function updateAim(dt){
   const A=state.aim; A.t-=dt; A.since+=dt;
   aimEl.querySelector('.aim-timer i').style.width=Math.max(0,A.t/A.total*100)+'%';
   const m=readMove(); if(m.x||m.z){ A.tx+=m.x*6*dt; A.tz+=m.z*6*dt; aimClamp(A); A.dirty=true; } // flèches, ZQSD ou joystick
-  if(A.dirty && A.since>0.05) aimRefresh();
+  if(A.dirty && A.since>0.1) aimRefresh();
   aimReticle.visible=true; aimReticle.position.set(A.tx,0.04,A.tz); aimReticle.rotation.z+=dt*3;
   if(A.shot && A.shot.path.land){
     let tag=document.querySelector('.aim-tag'); if(!tag){ tag=document.createElement('div'); tag.className='aim-tag'; callEl.appendChild(tag); }
@@ -2116,7 +2130,7 @@ function aimPointer(e){
 }
 stage.addEventListener('pointerdown',e=>{ if(!state.aim) return; e.preventDefault(); e.stopImmediatePropagation(); state.aim.drag=true; aimPointer(e); },true);
 stage.addEventListener('pointermove',e=>{ if(state.aim && (e.pointerType==='mouse' || state.aim.drag)) aimPointer(e); });
-window.addEventListener('pointerup',e=>{ if(!state.aim || !state.aim.drag) return; aimPointer(e); fireAim(); },true);
+window.addEventListener('pointerup',e=>{ if(!state.aim || !state.aim.drag || state.paused) return; aimPointer(e); fireAim(); },true);
 // Caméra : zoom rapide derrière l'épaule du joueur, tout le camp adverse en vue ; retour en douceur après la frappe
 const camAim={k:0,dir:0,on:false,bp:new THREE.Vector3(),bq:new THREE.Quaternion(),ap:new THREE.Vector3(),aq:new THREE.Quaternion()};
 function camAimOn(pl){
@@ -2161,7 +2175,7 @@ function aiShot(pl){
 // Défense contre-vitre : l'IA laisse filer la balle vers sa vitre de fond pour la renvoyer contre elle.
 function deepIntercept(pl, samples, reactT){
   const sd=teamDir(pl.team); let prev=null;
-  for(const s of samples){
+  for(let i=0;i<samples.n;i++){ const s=samples[i];
     const ok = prev && s.side===pl.team && sideOf(s.z)===pl.team && s.b===1 && Math.abs(s.z)>=8.2 && Math.abs(s.z)<=9.7
       && s.y>=0.3 && s.y<=1.7 && (s.z-prev.z)*sd>0;
     prev=s;
@@ -2173,7 +2187,7 @@ function deepIntercept(pl, samples, reactT){
 }
 function bestIntercept(pl, samples, reactT){
   let firstAny=null, comfy=null, last=null;
-  for(const s of samples){
+  for(let i=0;i<samples.n;i++){ const s=samples[i];
     if(s.side!==pl.team || sideOf(s.z)!==pl.team || Math.abs(s.z)<0.5 || s.b>=2) continue;
     if(R.isServe && (s.b<1 || pl!==R.receiver)) continue;
     if(s.y<0.25 || s.y>2.7) continue;
@@ -2370,7 +2384,10 @@ function banner(main,sub,ms){
   bannerEl.hidden=false; bannerEl.classList.remove('show'); void bannerEl.offsetWidth; bannerEl.classList.add('show');
   clearTimeout(bannerTO); bannerTO=setTimeout(()=>{bannerEl.hidden=true;},ms||1500);
 }
-function updateScoreHUD(){
+let hudKey='';
+function updateScoreHUD(force){
+  const key=S.sets.join('|')+S.games+S.points+S.tiebreak+R.serveNum+state.mode+(R.server?R.server.team:'')+(settings.golden?1:0);
+  if(!force && key===hudKey) return; hudKey=key;
   const cap=document.getElementById('scInfo');
   const tbody=document.querySelector('#score tbody');
   [0,1].forEach(t=>{
@@ -2424,6 +2441,7 @@ function updatePlayers(dt){
     pl.react-=dt;
     let dvx=0, dvz=0;
     if(pl.human){
+      if(pl.ctl==='remote' && performance.now()-(pl.inAt||0)>1200) pl.inp.x=pl.inp.z=0; // plus de nouvelles de l'invité : il ne court pas dans le mur
       const m = pl.ctl==='local' ? readMove() : pl.inp; // joueur distant : commandes reçues du réseau
       if(pl.ctl==='local'){ pl.inp.x=m.x; pl.inp.z=m.z; }
       if(active){ dvx=m.x*pl.speed; dvz=m.z*pl.speed; }
@@ -2454,6 +2472,7 @@ function updatePlayers(dt){
           state.perfect = good && (performance.now()-pl.queued.at<170 || (held>=CH_FULL-0.1 && held<=CH_LATE));
           state.shotPower = chargePower(held);
           humanHit(pl,pl.queued.type,state.perfect?1:quality(pl)); state.perfect=false; state.shotPower=0; pl.queued=null;
+          if(state.aim) break; // smash chargé ouvert : personne d'autre ne touche la balle
         }
         else if(d<pl.reach && contreVitreChance(pl)===1) tip('contre'); // la balle file dans son dos : on lui apprend le contre-vitre (une fois, entre deux points)
       } else {
@@ -2533,7 +2552,7 @@ function rageAnim(pl,dt){
   }
   return true;
 }
-let tClock=0;
+let tClock=0; const hud={}; // dernières valeurs écrites dans le HUD
 function updateVisuals(dt){
   tClock+=dt;
   ballMesh.position.copy(ball.p); ballMesh.rotation.x+=dt*8; ballMesh.rotation.y+=dt*5;
@@ -2571,8 +2590,9 @@ function updateVisuals(dt){
     const showPt=state.coachOn && !powerRing.visible && !state.paused;
     if(showPt){ pt.textContent=document.body.classList.contains('touch')?'RESTEZ APPUYÉ':'MAINTENEZ ESPACE'; _v.set(h.pos.x,2.15,h.pos.z).project(camera); pt.style.left=((_v.x*0.5+0.5)*stage.clientWidth)+'px'; pt.style.top=((-_v.y*0.5+0.5)*stage.clientHeight)+'px'; }
     pt.hidden=!showPt;
-    hitBtn.style.setProperty('--pw',powerRing.visible?pw.toFixed(3):'0');
-    hitBtn.style.setProperty('--pwc','#'+powerRing.material.color.getHexString()); }
+    const pwS=powerRing.visible?pw.toFixed(2):'0', pwC=powerRing.material.color.getHex(); // CSS mis à jour seulement quand ça change
+    if(pwS!==hud.pw){ hud.pw=pwS; hitBtn.style.setProperty('--pw',pwS); }
+    if(pwC!==hud.pwc){ hud.pwc=pwC; hitBtn.style.setProperty('--pwc','#'+pwC.toString(16).padStart(6,'0')); } }
   const ti=h.intercept;
   targetMark.visible=!state.demo && state.mode==='rally' && R.live && h.assigned && !!ti;
   if(targetMark.visible && R.lastHitter!==h.team) tip('incoming');
@@ -2590,8 +2610,8 @@ function updateVisuals(dt){
   yt.hidden=!showYou;
   for(const r of ripples){ if(r.t>0){ r.t-=dt; const u=1-r.t/0.6; r.m.scale.setScalar(1+u*5); r.m.material.opacity=(1-u)*0.9; if(r.t<=0) r.m.visible=false; } }
   if(!state.demo){
-    document.getElementById('en0').style.width=(ME.energy*100).toFixed(0)+'%';
-    const mate=players.find(o=>o.team===ME.team && o!==ME); if(mate) document.getElementById('en1').style.width=(mate.energy*100).toFixed(0)+'%';
+    const e0=(ME.energy*100).toFixed(0)+'%'; if(e0!==hud.e0){ hud.e0=e0; (hud.en0||(hud.en0=document.getElementById('en0'))).style.width=e0; }
+    const mate=players.find(o=>o.team===ME.team && o!==ME); if(mate){ const e1=(mate.energy*100).toFixed(0)+'%'; if(e1!==hud.e1){ hud.e1=e1; (hud.en1||(hud.en1=document.getElementById('en1'))).style.width=e1; } }
   }
   if(state.mode==='rally' && !state.demo && (frameN++%10===0)) updateScoreHUD();
 }
@@ -2704,6 +2724,7 @@ function applyRoles(){
   }
 }
 function startMatch(){
+  for(const p of ALL){ p.errStreak=0; p.lastRage=-99; p.rage=null; p.wantCV=false; } // rien ne passe d'un match à l'autre
   endPractice(); readSettings(); setLayout(); randomSurface(); randomKits(); aimCancel(); state.demo=false; state.paused=false; resetScore();
   applyRoles();
   menuEl.hidden=true; endEl.hidden=true; pauseEl.hidden=true; hudEl.hidden=false;
@@ -2823,7 +2844,8 @@ function matchStop(ev,extra,beacon){
   track(ev,Object.assign({mode:M.mode, court:settings.players, level:LEVEL[settings.diff], sec:Math.round((performance.now()-M.t0)/1000), points_played:M.pts, points_won:M.won},extra),beacon);
   M=null;
 }
-addEventListener('pagehide',()=>matchStop('match_quit',{where:'tab'},true));
+addEventListener('pagehide',()=>{ matchStop('match_quit',{where:'tab'},true); if(NET.role==='host' && NET.live) netBroadcast({t:'bye'}); }); // l'hôte qui ferme l'onglet prévient ses invités tout de suite
+document.addEventListener('visibilitychange',()=>{ if(document.hidden && NET.role==='guest' && NET.live) netSend({t:'i',x:0,z:0}); });
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){ if(M){ M_bg=M; hiddenAt=performance.now(); matchStop('match_quit',{where:'background'},true); } return; }
   // retour sur l'onglet pendant la même partie : l'abandon est annulé par match_resume, le chrono reprend sans compter l'absence
@@ -2933,35 +2955,42 @@ function hideLobby(){ lobbyEl.hidden=true; document.body.classList.remove('lobby
 // ----- hôte -----
 async function hostRoom(){
   track('lobby_open',{role:'host'});
-  readSettings(); setLayout(); resetNet(true);
-  NET.role='host'; NET.code=newCode(); NET.slots=slotPlayers().map((p,i)=>i===0?{name:myName()||'Vous',host:true}:null);
+  readSettings(); setLayout(); resetNet(true); const gen=NET.gen; // jeton : si l'utilisateur quitte pendant le chargement, on s'arrête là
+  NET.role='host'; NET.code=newCode(); NET.slots=slotPlayers().map((p,i)=>i===0?{name:myName()||'Hôte',host:true}:null);
   lobbyWait(); showLobby(); lobbyStatus('Création de la partie…');
-  try{ await loadPeer(); }catch(e){ return lobbyStatus(netErr(),true); }
+  try{ await loadPeer(); }catch(e){ if(NET.gen===gen) lobbyStatus(netErr(),true); return; }
+  if(NET.gen!==gen) return;
   const open=tries=>{
     const peer=new Peer(PEER_PREFIX+NET.code,{debug:0}); NET.peer=peer;
     peer.on('open',()=>{ renderLobby(); lobbyStatus("Partagez le lien : vos amis rejoignent directement la partie."); });
-    peer.on('connection',c=>{ c.on('data',m=>hostOnData(c,m)); c.on('close',()=>hostDrop(c)); c.on('error',()=>hostDrop(c)); });
+    peer.on('connection',c=>{
+      if(NET.peer!==peer || NET.role!=='host'){ try{ c.close(); }catch(_){} return; } // ancienne salle : on refuse
+      c.on('data',m=>hostOnData(c,m)); c.on('close',()=>hostDrop(c)); c.on('error',()=>hostDrop(c));
+      setTimeout(()=>{ if(c.slot==null) try{ c.close(); }catch(_){} },10000); // connexion muette : fermée
+    });
     peer.on('error',e=>{ if(e.type==='unavailable-id' && tries<3){ peer.destroy(); NET.code=newCode(); open(tries+1); } else if(NET.role==='host' && !NET.live) lobbyStatus(netErr(e),true); });
-    peer.on('disconnected',()=>{ try{ peer.reconnect(); }catch(_){} });
+    peer.on('disconnected',()=>setTimeout(()=>{ if(NET.peer===peer && !peer.destroyed) try{ peer.reconnect(); }catch(_){} },1000)); // jamais pour une salle fermée
   };
   open(0);
 }
 function hostOnData(c,m){
   if(!m || typeof m!=='object') return;
+  if(NET.role!=='host') return;
   if(m.t==='hello'){
+    if(c.slot!=null) return; // une seule place par connexion
     const free=NET.slots.findIndex(x=>!x);
     if(free<0){ c.send({t:'full'}); setTimeout(()=>c.close(),400); return; }
     const name=cleanName(m.name)||('Joueur '+(free+1));
     NET.slots[free]={name,id:c.peer}; NET.conns.set(c.peer,c); c.slot=free;
     c.send({t:'welcome',slot:free,players:settings.players});
     lobbyBroadcast(); banner(name+' a rejoint','',1500); track('friend_joined',{friends:NET.slots.filter(Boolean).length-1, live:NET.live});
-    if(NET.live){ const pl=slotPlayers()[free]; pl.ctl='remote'; pl.inp.x=pl.inp.z=0; applyRoles(); c.send(startMsg()); } // arrivée en cours de match : remplace l'IA
+    if(NET.live && state.mode!=='idle'){ const pl=slotPlayers()[free]; pl.ctl='remote'; pl.inp.x=pl.inp.z=0; pl.inAt=performance.now(); applyRoles(); c.send(startMsg()); } // arrivée en cours de match : remplace l'IA (sur l'écran de fin : il attendra la revanche)
     return;
   }
   if(c.slot==null) return;
   const pl=slotPlayers()[c.slot];
-  if(m.t==='i'){ pl.inp.x=clamp(+m.x||0,-1,1); pl.inp.z=clamp(+m.z||0,-1,1); }
-  else if(m.t==='shot'){ if(NET.live && pl.ctl==='remote' && SWT[m.type] && !state.paused) queueShotFor(pl,m.type,0.6); }
+  if(m.t==='i'){ pl.inp.x=clamp(+m.x||0,-1,1); pl.inp.z=clamp(+m.z||0,-1,1); pl.inAt=performance.now(); }
+  else if(m.t==='shot'){ if(NET.live && pl.ctl==='remote' && Object.hasOwn(SWT,m.type) && !state.paused) queueShotFor(pl,m.type,0.6); }
   else if(m.t==='name'){ const n=cleanName(m.name); if(n && NET.slots[c.slot]){ NET.slots[c.slot].name=n; lobbyBroadcast(); } }
 }
 function hostDrop(c){
@@ -2978,7 +3007,7 @@ function startNetMatch(){
   const sp=slotPlayers();
   for(const p of ALL){ p.ctl='ai'; p.inp.x=p.inp.z=0; }
   ME=sp[0]; ME.ctl='local';
-  NET.slots.forEach((x,i)=>{ if(x && !x.host) sp[i].ctl='remote'; });
+  NET.slots.forEach((x,i)=>{ if(x && !x.host){ sp[i].ctl='remote'; sp[i].inAt=performance.now(); } });
   NET.live=true; hideLobby();
   startMatch();
   setCardNames(); netBroadcast(startMsg());
@@ -2997,10 +3026,11 @@ function showJoin(code){
 }
 async function joinRoom(code){
   track('lobby_open',{role:'guest'});
-  resetNet(true); NET.role='guest'; NET.code=code; NET.slots=[];
+  resetNet(true); const gen=NET.gen; NET.role='guest'; NET.code=code; NET.slots=[];
   joinEl.hidden=true; menuEl.hidden=true;
   lobbyWait(); showLobby(); lobbyStatus('Connexion à la partie…');
-  try{ await loadPeer(); }catch(e){ return lobbyStatus(netErr(),true); }
+  try{ await loadPeer(); }catch(e){ if(NET.gen===gen) lobbyStatus(netErr(),true); return; }
+  if(NET.gen!==gen) return; // l'utilisateur a quitté pendant le chargement
   const peer=new Peer({debug:0}); NET.peer=peer;
   peer.on('open',()=>{
     const c=peer.connect(PEER_PREFIX+code,{reliable:true}); NET.hostConn=c;
@@ -3008,16 +3038,16 @@ async function joinRoom(code){
     c.on('data',guestOnData);
     c.on('close',guestHostLeft); c.on('error',guestHostLeft);
   });
-  peer.on('error',e=>{ if(NET.role!=='guest') return; if(NET.live) return guestHostLeft(); lobbyStatus(e.type==='peer-unavailable'?"Cette partie n'existe plus ou est terminée. Demandez un nouveau lien à votre ami.":netErr(e),true); });
+  peer.on('error',e=>{ if(NET.role!=='guest' || NET.peer!==peer) return; if(NET.live) return guestHostLeft(); if(e.type==='peer-unavailable'){ NET.refused=true; clearTimeout(NET.joinTO); } lobbyStatus(e.type==='peer-unavailable'?"Cette partie n'existe plus ou est terminée. Demandez un nouveau lien à votre ami.":netErr(e),true); });
   NET.joinTO=setTimeout(()=>{ if(NET.role==='guest' && !NET.slots.length) lobbyStatus("L'hôte ne répond pas. Vérifiez le lien ou réessayez dans un instant.",true); },15000);
 }
 function guestOnData(m){
-  if(!m || typeof m!=='object') return;
+  if(!m || typeof m!=='object' || NET.role!=='guest') return;
   if(m.t==='welcome'){ clearTimeout(NET.joinTO); NET.meSlot=m.slot; if(m.players!==settings.players) settings.players=m.players; renderLobby(); lobbyStatus("Vous êtes dans la partie. L'hôte va lancer le match."); }
-  else if(m.t==='full'){ lobbyStatus('Cette partie est déjà complète.',true); }
+  else if(m.t==='full'){ NET.refused=true; clearTimeout(NET.joinTO); lobbyStatus('Cette partie est déjà complète.',true); }
   else if(m.t==='lobby'){ NET.slots=m.slots.map(n=>n?{name:n}:null); renderLobby(); }
   else if(m.t==='start'){ guestStart(m); }
-  else if(m.t==='s'){ NET.snap=m; NET.snapAt=performance.now(); }
+  else if(m.t==='s'){ NET.snap=m; NET.snapAt=performance.now(); if(NET.lost){ NET.lost=false; bannerEl.hidden=true; } }
   else if(m.t==='c'){ const cls=ME.team===1?({good:'bad',bad:'good'}[m.cls]||m.cls):m.cls; callout(m.text,new V3(m.x,m.y,m.z),cls); }
   else if(m.t==='bn'){ banner(m.main,m.sub,m.ms); }
   else if(m.t==='r'){ ripple(m.x,m.y,m.z,m.wall,m.c); }
@@ -3033,11 +3063,11 @@ function guestStart(m){
   ME=slotPlayers()[NET.meSlot]; ME.ctl='local';
   VIEW=ME.team===0?1:-1; applyView(); fitCamera();
   endPractice(); setLayout(); state.demo=false; state.paused=false; state.mode='serve'; state.aim=null;
-  NET.live=true; NET.snap=null; NET.lastS='';
+  NET.live=true; NET.snap=null; NET.lastS=''; NET.snapAt=performance.now(); teamNames(); NET.prevSc=null;
   hideLobby(); menuEl.hidden=true; endEl.hidden=true; pauseEl.hidden=true; hudEl.hidden=false; callEl.innerHTML='';
   document.getElementById('hint').hidden=true; document.body.classList.remove('serving');
   resetScore(); updateScoreHUD(); setCardNames();
-  banner(SINGLE?'Vous – Adversaire':TEAM[0]+' – '+TEAM[1],'Partie entre amis',1600);
+  banner(TEAM[0]+' – '+TEAM[1],'Partie entre amis',1600);
   matchStart('guest');
 }
 function guestUpdate(dt){
@@ -3050,7 +3080,7 @@ function guestUpdate(dt){
     R.server=ALL[sn.srv]||R.server; R.serveNum=sn.sn;
     if(state.mode!==sn.m){ if(sn.m==='toss') resetTrail(); state.mode=sn.m; showServeHint(); }
     const key=JSON.stringify(sn.sc)+'|'+sn.srv+'|'+sn.sn+'|'+sn.m;
-    if(key!==NET.lastS){ NET.lastS=key; S.sets=sn.sc[0]; S.games=sn.sc[1]; S.points=sn.sc[2]; S.tiebreak=!!sn.sc[3]; updateScoreHUD(); }
+    if(key!==NET.lastS){ NET.lastS=key; guestPointWon(sn.sc); S.sets=sn.sc[0]; S.games=sn.sc[1]; S.points=sn.sc[2]; S.tiebreak=!!sn.sc[3]; updateScoreHUD(); }
     const k=Math.min(1,dt*12);
     sn.pl.forEach((a,i)=>{ const p=ALL[i]; if(!p.parts.g.visible) return;
       p.pos.x+=(a[0]+a[2]*age-p.pos.x)*k; p.pos.z+=(a[1]+a[3]*age-p.pos.z)*k; p.vel.x=a[2]; p.vel.z=a[3];
@@ -3064,6 +3094,11 @@ function guestUpdate(dt){
     if(x!==NET.lx || z!==NET.lz || now-NET.inpFull>500){ NET.lx=x; NET.lz=z; NET.inpFull=now; netSend({t:'i',x,z}); } }
   updateVisuals(dt);
 }
+// Invité : qui a gagné le point, d'après le score reçu (pour les statistiques du match)
+function guestPointWon(sc){
+  const P=NET.prevSc; NET.prevSc=JSON.parse(JSON.stringify(sc)); if(!P) return;
+  for(const t of [0,1]) if(sc[2][t]>P[2][t] || sc[1][t]>P[1][t] || (sc[0].length>P[0].length && sc[0][sc[0].length-1][t]>sc[0][sc[0].length-1][1-t])) return matchPoint(t);
+}
 function guestEnd(m){
   matchStop('match_end',{won:m.w===ME.team, sets:(m.sets||[]).map(s=>ME.team===0?s[0]+'-'+s[1]:s[1]+'-'+s[0]).join(' ')});
   state.mode='idle'; hudEl.hidden=true; document.getElementById('hint').hidden=true; document.body.classList.remove('serving');
@@ -3074,7 +3109,7 @@ function guestEnd(m){
   endEl.hidden=false;
 }
 function guestHostLeft(){ matchStop('match_quit',{where:'host_left'});
-  if(NET.role!=='guest') return;
+  if(NET.role!=='guest' || NET.refused) return; // partie complète ou introuvable : on garde ce message
   const wasLive=NET.live; resetNet();
   if(!wasLive && !lobbyEl.hidden){ showLobby(); lobbyStatus("L'hôte a fermé la partie.",true); return; }
   state.mode='idle'; hudEl.hidden=true; lobbyEl.hidden=true;
@@ -3094,11 +3129,12 @@ function setCardNames(){
   if(c1) c1.firstChild.textContent=(NET.live&&mate>=0&&NET.slots[mate]?NET.slots[mate].name:'Partenaire')+' ';
 }
 function resetNet(keepUI){
+  NET.gen=(NET.gen||0)+1; // invalide toute création de salle ou connexion encore en cours
   if(NET.role==='host') netBroadcast({t:'bye'});
   try{ if(NET.hostConn) NET.hostConn.close(); }catch(e){}
-  try{ if(NET.peer) NET.peer.destroy(); }catch(e){}
+  const oldPeer=NET.peer; if(oldPeer) setTimeout(()=>{ try{ oldPeer.destroy(); }catch(e){} },250); // le « bye » a le temps de partir
   clearTimeout(NET.joinTO);
-  Object.assign(NET,{role:null,peer:null,code:null,live:false,slots:[],meSlot:0,snap:null,hostConn:null,lastS:''}); NET.conns=new Map();
+  Object.assign(NET,{role:null,peer:null,code:null,live:false,slots:[],meSlot:0,snap:null,hostConn:null,lastS:'',refused:false,lost:false,prevSc:null}); NET.conns=new Map();
   for(const p of ALL){ p.ctl=p===ALL[0]?'local':'ai'; p.inp.x=p.inp.z=0; }
   ME=ALL[0]; VIEW=1; applyView(); fitCamera(); setCardNames();
   document.getElementById('againBtn').hidden=false; document.getElementById('menuBtn').textContent='Menu';
@@ -3163,9 +3199,11 @@ function frame(now){
   const ms=now-last; last=now; watchPerf(ms);
   const dt=Math.min(0.1,ms/1000); // jusqu'à 10 images/s, le jeu garde sa vitesse réelle au lieu de ralentir
   if(NET.role==='guest' && NET.live){ if(state.mode!=='idle') guestUpdate(dt); }
+  if(NET.role==='guest' && NET.live && !NET.lost && state.mode!=='idle' && now-NET.snapAt>3000){ NET.lost=true; banner('Connexion perdue',"En attente de l'hôte…",600000); } // l'hôte ne répond plus (onglet en arrière-plan, réseau)
   else if(!state.paused && state.mode!=='idle') update(dt);
   else if(state.mode==='idle') updateVisuals(dt);
   if(NET.role==='host' && NET.live && now-NET.sentAt>50){ NET.sentAt=now; netBroadcast(snapshot()); }
+  if(state.paused && !(state.trauma>0) && !camAim.on && !NET.live){ if(hud.pausedDrawn) return; hud.pausedDrawn=true; } else hud.pausedDrawn=false; // en pause : une dernière image, puis plus de rendu
   camAimStep(Math.min(0.05,ms/1000));
   let ox=0, oy=0;
   if(state.trauma>0){ // bruit continu (somme de sinus) plutôt que des sauts aléatoires : secousse franche mais lisible
