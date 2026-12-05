@@ -339,6 +339,21 @@ body.touch #tip{top:calc(150px + env(safe-area-inset-top,0px))}
 @media (max-width:600px){#tip{top:calc(150px + env(safe-area-inset-top,0px))}#tip span{font-size:13px}}
 /* ---------- jeu en ligne : menu, invitation, salon ---------- */
 .play-row{align-items:center}
+/* Montante / Descendante : bouton de l'écran d'accueil, badge « Nouveau », transition entre les terrains */
+.mt-btn{position:relative;display:inline-flex;align-items:center;gap:12px}
+.mt-btn small{display:block;font:600 12px/1.1 var(--body);letter-spacing:.02em;text-transform:none;opacity:.8;margin-top:4px}
+.new-badge{position:absolute;top:-10px;right:-12px;transform:skewX(8deg);background:#d9ff3c;color:#0b2b2d;font:800 11px/1 var(--display);letter-spacing:.12em;padding:5px 8px;border-radius:999px;box-shadow:0 0 14px rgba(217,255,60,.55)}
+#ladder{position:absolute;inset:0;z-index:7;display:grid;place-items:center;pointer-events:none;background:rgba(6,21,20,.55);animation:ldIn .25s ease-out}
+#ladder .ld-card{width:min(340px,calc(100% - 48px));background:var(--panel-solid);border:2px solid var(--accent);border-radius:14px;padding:16px 18px;box-shadow:0 0 40px rgba(255,177,200,.25)}
+#ladder .ld-title{font:800 26px/1.05 var(--display);text-transform:uppercase;transform:skewX(-8deg);text-align:center}
+#ladder .ld-title.up{color:#d9ff3c} #ladder .ld-title.down{color:var(--accent)}
+#ladder .ld-score{text-align:center;font:600 14px/1.3 var(--body);color:var(--muted);margin:4px 0 12px}
+#ladder .ld-rows{position:relative;display:grid;gap:6px}
+#ladder .ld-row{display:flex;justify-content:space-between;align-items:center;height:34px;padding:0 12px 0 42px;border-radius:8px;background:rgba(255,255,255,.05);font:700 15px/1 var(--display);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+#ladder .ld-row small{font:500 12px/1 var(--body);letter-spacing:0;text-transform:none}
+#ladder .ld-pawn{position:absolute;left:10px;width:22px;height:22px;margin-top:6px;border-radius:50%;background:#d9ff3c;box-shadow:0 0 14px #d9ff3c;transition:top .9s cubic-bezier(.5,0,.2,1) .25s}
+@keyframes ldIn{from{opacity:0}}
+body.montante #scInfo{font:800 14px/1.2 var(--display);letter-spacing:.06em;color:#d9ff3c;text-transform:uppercase} /* terrain, rotation et chrono bien visibles */
 .cta.alt{background:transparent;color:var(--accent);border:2px solid var(--accent);box-shadow:none}
 .cta.alt:hover{background:rgba(255,177,200,.1)}
 .join-name{max-width:340px}
@@ -497,6 +512,7 @@ body.touch .lobby{top:calc(84px + env(safe-area-inset-top,0px));left:16px;right:
         <button class="cta" id="playBtn" data-testid="btn-play">Jouer</button>
         <button class="cta alt" id="friendsBtn" data-testid="btn-friends">Jouer avec des amis</button>
       </div>
+      <div class="row"><button class="cta alt mt-btn" id="montanteBtn" data-testid="btn-montante"><span>Montante / Descendante<small>4 terrains · 6 rotations de 2 min</small></span><span class="new-badge">Nouveau</span></button></div>
       <button class="install-card" id="installBtn" hidden data-testid="btn-install">
         <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="8" y="2" width="16" height="28" rx="3.5" fill="none" stroke="#d9ff3c" stroke-width="2.4"/><path d="M16 9v10m-4.5-4.5L16 19l4.5-4.5" fill="none" stroke="#d9ff3c" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 25.5h6" stroke="#d9ff3c" stroke-width="2.4" stroke-linecap="round"/></svg>
         <span><b>Installer le jeu</b><small>En plein écran, en un tap depuis votre écran d'accueil</small></span>
@@ -708,9 +724,11 @@ body.touch .lobby{top:calc(84px + env(safe-area-inset-top,0px));left:16px;right:
     </div>
   </aside>
 
+  <div id="ladder" hidden data-testid="ladder"><div class="ld-card"><div class="ld-title"></div><div class="ld-score"></div><div class="ld-rows"></div></div></div>
+
   <div id="end" class="overlay" hidden>
     <div class="panel">
-      <div class="eyebrow">Fin du match</div>
+      <div class="eyebrow" id="endEyebrow">Fin du match</div>
       <div class="result" id="endTitle">Victoire</div>
       <div class="sets" id="endSets"></div>
       <p class="lede" id="endText"></p>
@@ -791,10 +809,11 @@ const DIFF = {
   easy:  {speed:3.8, err:1.05, react:0.34, bad:0.16, ballScale:0.68, reach:0.25, win:0.65, kill:0.15}, // reach/win : portée en plus et durée de prise en compte de l'appui du joueur
   normal:{speed:4.0, err:0.95, react:0.3, bad:0.14, ballScale:0.88, reach:0.12, win:0.52, kill:0.25},
   pro:   {speed:4.9, err:0.56, react:0.18, bad:0.065, ballScale:0.95, reach:0, win:0.42, kill:0.45},
+  mid:   {speed:3.9, err:1.0, react:0.32, bad:0.15, ballScale:0.78, reach:0.18, win:0.58, kill:0.2}, // terrain 3 de la Montante / Descendante
   mate:   {speed:4.6, err:0.72, react:0.22, bad:0.09, kill:0.3},
   matePro:{speed:5.3, err:0.45, react:0.14, bad:0.045, kill:0.45}
 };
-const LEVEL={easy:'1/2/3',normal:'4/5/6',pro:'7/8'}; // libellés affichés et envoyés à la mesure d'audience
+const LEVEL={easy:'1/2/3',mid:'3/4',normal:'4/5/6',pro:'7/8'}; // libellés affichés et envoyés à la mesure d'audience
 const CV_RATE=0.3; // part des balles profondes que l'IA choisit de jouer en contre-vitre
 const ballScale=()=>state.demo?1:(DIFF[settings.diff].ballScale||1); // la balle vit plus lentement : -32 % en niveau 1/2/3, -12 % en 4/5/6, -5 % en 7/8
 
@@ -1547,7 +1566,9 @@ function play(k,o={}){
   if(k==='hit'){ noiseHit(t,'bandpass',1700*f,1.2,0.5*v,0.05); tone(t,190*f,85*f,0.45*v,0.07,'triangle'); }
   else if(k==='bounce'){ tone(t,130*f,60*f,0.28*v/0.7,0.08); noiseHit(t,'lowpass',700*f,0.7,0.08,0.05); }
   else if(k==='glass'){ noiseHit(t,'bandpass',950*f,5,0.32*v/0.7,0.16); tone(t,330*f,250*f,0.16,0.22); }
-  else if(k==='cheer'){ const mine=ME && o.w===ME.team; noiseHit(t,'bandpass',1150,0.6,mine?0.2:0.08,mine?1.5:0.8,0.25); }
+  else if(k==='cheer'){ const mine=ME && o.w===ME.team, cf=state.montante?[1,1.35,1.12,0.9,0.7][state.montante.court]:1; noiseHit(t,'bandpass',1150,0.6,(mine?0.2:0.08)*cf,mine?1.5:0.8,0.25); } // public plus nombreux en montant
+  else if(k==='whistle'){ for(const f0 of [2350,2700]){ const os=AC.createOscillator(), g=AC.createGain(), lfo=AC.createOscillator(), lg=AC.createGain(); os.type='triangle'; os.frequency.value=f0; lfo.frequency.value=28; lg.gain.value=60; lfo.connect(lg).connect(os.frequency); env(g,t,0.01,0.13,0.5); os.connect(g).connect(MASTER); os.start(t); lfo.start(t); os.stop(t+0.6); lfo.stop(t+0.6); } }
+  else if(k==='tick'){ tone(t,1250,1150,0.12,0.06); }
 }
 // Vibration à la frappe : proportionnelle à la puissance chargée, triple impulsion à pleine puissance
 function hitBuzz(o){ const pw=o.pw||0; return pw>=0.95?[45,25,40]:pw>0.05?Math.round(14+32*pw):(o.v>0.9?20:12); }
@@ -1866,10 +1887,11 @@ function clearsNet(p0,v){
   const y=p0.y+v.y*t-0.5*G*t*t, x=p0.x+v.x*t;
   return y>netH(x)+BR+0.07;
 }
-function partnerDiff(){ return settings.diff==='pro'?'matePro':'mate'; }
+function partnerDiff(){ return (state.montante?state.montante.userDiff:settings.diff)==='pro'?'matePro':'mate'; }
 
 function nextAfterPoint(){
   if(state.practice) return setupFeed();
+  if(state.montante) return montantePoint(state.pending);
   const w=state.pending;
   if(w>=0){
     matchPoint(w);
@@ -2395,7 +2417,7 @@ function updateScoreHUD(force){
     while(tr.children.length>2) tr.removeChild(tr.children[1]);
     const ptCell=tr.lastElementChild;
     S.sets.forEach(s=>{ const td=document.createElement('td'); td.className='st'; td.textContent=s[t]; tr.insertBefore(td,ptCell); });
-    const cur=document.createElement('td'); cur.className='st cur'; cur.textContent=S.games[t]; tr.insertBefore(cur,ptCell);
+    if(!state.montante){ const cur=document.createElement('td'); cur.className='st cur'; cur.textContent=S.games[t]; tr.insertBefore(cur,ptCell); } // Montante : seuls les points de la rotation
     ptCell.textContent=ptLabel(t);
     document.getElementById('srv'+t).classList.toggle('on', R.server && R.server.team===t);
   });
@@ -2405,6 +2427,7 @@ function updateScoreHUD(force){
   else if(settings.golden && S.points[0]===3 && S.points[1]===3){ c='Point en or'; tip('golden'); }
   else if(!settings.golden && S.points[0]>=3 && S.points[0]===S.points[1]) c='Égalité';
   if(R.serveNum===2 && state.mode==='serve') c=c?c+' · 2e balle':'2e balle';
+  if(state.montante) c=montanteCaption();
   cap.textContent=c;
 }
 
@@ -2427,6 +2450,7 @@ function update(dt){
     if(ball.p.lengthSq()>3600){ ball.v.set(0,0,0); ball.held=true; }
   } else if(state.mode==='serve') holdBall();
 
+  if(state.montante) montanteClock(dt);
   if(state.mode==='feed'){ state.timer-=dt; if(state.timer<=0) feedBall(); }
   if(state.mode==='serve' && R.server.ctl!=='local'){ state.timer-=dt; if(state.timer<=0) startServe(R.serveNum===1?(Math.random()<0.3?'smash':'volley'):'lob'); }
   if(state.mode==='rally'){ state.planT-=dt; if(state.planT<=0) plan(); }
@@ -2723,18 +2747,96 @@ function applyRoles(){
     p.reach=p.human?(p.ctl==='remote'?1.25:(touch?1.3:1.12))+(DIFF[settings.diff].reach||0):1.05;
   }
 }
-function startMatch(){
+function startMatch(mode){
+  if(mode!=='montante'){ state.montante=null; document.body.classList.remove('montante'); } state.lastMode=mode==='montante'?'montante':'match';
   for(const p of ALL){ p.errStreak=0; p.lastRage=-99; p.rage=null; p.wantCV=false; } // rien ne passe d'un match à l'autre
   endPractice(); readSettings(); setLayout(); randomSurface(); randomKits(); aimCancel(); state.demo=false; state.paused=false; resetScore();
   applyRoles();
   menuEl.hidden=true; endEl.hidden=true; pauseEl.hidden=true; hudEl.hidden=false;
   callEl.innerHTML='';
   setupPoint(false);
+  if(mode==='montante') return;
   matchStart(NET.role==='host'?'host':'solo');
   banner(TEAM[0]+' – '+TEAM[1], (SINGLE?'1 contre 1 · ':'')+(settings.format==='quick'?'Match rapide · 1 set':'Match complet · 2 sets gagnants'),1800);
 }
+// ===== Montante / Descendante : 4 terrains classés, 6 rotations de 2 minutes ; gagner fait monter d'un terrain, perdre fait descendre =====
+const MT_ROT=120, MT_TOTAL=6, MT_DIFF={4:'easy',3:'mid',2:'normal',1:'pro'}, MT_SURF={4:3,3:0,2:2,1:1}; // terre battue, vert, violet, bleu (court central)
+const ladderEl=document.getElementById('ladder');
+function startMontante(){
+  const userDiff=(readSettings(),settings.diff);
+  state.montante={court:4,rot:1,t:MT_ROT,top:0,path:[],userDiff,golden:false,whistled:false,lastSec:-1,busy:false}; document.body.classList.add('montante');
+  startMatch('montante');
+  track('montante_start',{court:settings.players,level:LEVEL[userDiff]});
+  montanteRotation();
+}
+function montanteRotation(){
+  const M=state.montante; M.t=MT_ROT; M.golden=false; M.whistled=false; M.lastSec=-1; M.busy=false; M.rotStart=performance.now();
+  settings.diff=MT_DIFF[M.court]; applyRoles(); setSurface(MT_SURF[M.court]); newOpponents();
+  for(const p of ALL){ p.errStreak=0; p.rage=null; p.wantCV=false; }
+  resetScore(); S.tiebreak=true; // score compté au point ; service alterné comme au tie-break
+  ladderEl.hidden=true; hudEl.hidden=false; endEl.hidden=true; pauseEl.hidden=true; state.paused=false; callEl.innerHTML='';
+  setupPoint(false); updateScoreHUD(true);
+  banner('Terrain '+M.court,'Rotation '+M.rot+'/'+MT_TOTAL+' · 2 minutes',1500);
+}
+// nouveaux adversaires à chaque rotation : nouvelle tenue en face, la vôtre ne change pas (sauf si elle se lit mal sur ce terrain)
+function newOpponents(){
+  const ok=i=>!KITS[i].avoid.includes(surface), a=ok(KIT[0])?KIT[0]:null;
+  for(let n=0;n<60;n++){ const x=a!=null?a:Math.random()*KITS.length|0, b=Math.random()*KITS.length|0;
+    if(x===b || !ok(x) || !ok(b) || b===KIT[1] || KIT_CLASH.some(([p,q])=>(p===x&&q===b)||(p===b&&q===x))) continue;
+    return setKits(x,b); }
+}
+function montanteCaption(){
+  const M=state.montante, sec=Math.max(0,Math.ceil(M.t)), mm=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');
+  return 'Terrain '+M.court+' · '+M.rot+'/'+MT_TOTAL+' · '+(M.golden?'Point en or':M.t>0?mm:'Sifflet');
+}
+function montanteClock(dt){
+  const M=state.montante; if(M.busy || state.mode==='idle') return;
+  M.t-=dt; const sec=Math.ceil(M.t);
+  if(sec!==M.lastSec){ M.lastSec=sec; document.getElementById('scInfo').textContent=montanteCaption(); if(sec<=10 && sec>0) sfx('tick'); }
+  if(M.t<=0 && !M.whistled){ M.whistled=true; sfx('whistle'); callout('COUP DE SIFFLET',ME.pos,'info'); } // le point en cours se termine, puis la rotation est jouée
+}
+function montantePoint(w){
+  const M=state.montante;
+  if(w>=0){ matchPoint(w); S.points[w]++; }
+  if(M.t<=0 && w>=0){
+    if(S.points[0]!==S.points[1]) return montanteEnd(S.points[0]>S.points[1]?0:1);
+    if(!M.golden){ M.golden=true; banner('Point en or','Le prochain point gagne la rotation',1500); }
+  }
+  updateScoreHUD(true); setupPoint(w<0);
+}
+function montanteEnd(w){
+  const M=state.montante, won=w===ME.team, from=M.court; updateScoreHUD(true);
+  if(from===1) M.top++;
+  M.court=won?Math.max(1,from-1):Math.min(4,from+1); M.path.push(won?'↑':'↓'); M.busy=true;
+  track('montante_rotation',{rot:M.rot,court:from,won,score:S.points[ME.team]+'-'+S.points[1-ME.team]});
+  state.mode='idle'; R.live=false;
+  // transition : l'échelle des terrains, le pion qui monte ou descend, puis la rotation suivante s'enchaîne toute seule
+  const t=ladderEl.querySelector('.ld-title'); t.className='ld-title '+(won?'up':'down');
+  t.textContent=won?(from===1?'Vous gardez le terrain 1 !':'↑ Terrain '+M.court):(from===4?'Vous restez terrain 4':'↓ Terrain '+M.court);
+  ladderEl.querySelector('.ld-score').textContent=(won?'Rotation gagnée ':'Rotation perdue ')+S.points[ME.team]+' – '+S.points[1-ME.team]+' · '+Math.min(M.rot,MT_TOTAL)+'/'+MT_TOTAL;
+  const rows=ladderEl.querySelector('.ld-rows'); rows.innerHTML='';
+  [1,2,3,4].forEach(c=>{ const r=document.createElement('div'); r.className='ld-row'; r.textContent='Terrain '+c; const sm=document.createElement('small'); sm.textContent=LEVEL[MT_DIFF[c]]; r.appendChild(sm); rows.appendChild(r); });
+  const pawn=document.createElement('div'); pawn.className='ld-pawn'; pawn.style.top=((from-1)*40)+'px'; rows.appendChild(pawn);
+  ladderEl.hidden=false; requestAnimationFrame(()=>requestAnimationFrame(()=>{ pawn.style.top=((M.court-1)*40)+'px'; }));
+  setTimeout(()=>{ if(state.montante!==M) return; M.rot++; if(M.rot>MT_TOTAL) montanteFinish(); else montanteRotation(); },2600);
+}
+function montanteFinish(){
+  const M=state.montante; ladderEl.hidden=true; hudEl.hidden=true; state.mode='idle';
+  let best=null; try{ best=JSON.parse(localStorage.getItem('fullmotiv-montante')||'null'); }catch(e){}
+  const record=!best || M.court<best.court || (M.court===best.court && M.top>best.top);
+  if(record){ try{ localStorage.setItem('fullmotiv-montante',JSON.stringify({court:M.court,top:M.top})); }catch(e){} }
+  document.getElementById('endEyebrow').textContent='Fin de la Montante / Descendante';
+  document.getElementById('endTitle').textContent=M.court===1?'Roi du terrain !':'Terrain '+M.court;
+  document.getElementById('endSets').textContent=M.path.join('  ');
+  document.getElementById('endText').textContent=(M.court===1?'Vous terminez sur le terrain 1, le court central.':'Vous terminez sur le terrain '+M.court+'.')
+    +' Rotations jouées sur le terrain 1 : '+M.top+'.'+(record?' Nouveau record !':' Record : terrain '+best.court+(best.top?' ('+best.top+' sur le terrain 1)':'')+'.');
+  track('montante_end',{final_court:M.court,top:M.top,record,level:LEVEL[M.userDiff]});
+  settings.diff=M.userDiff; applyRoles(); M.done=true;
+  endEl.hidden=false; document.getElementById('againBtn').focus();
+}
+function montanteStop(){ document.body.classList.remove('montante'); const M=state.montante; if(!M) return; settings.diff=M.userDiff; state.montante=null; ladderEl.hidden=true; }
 function toMenu(){
-  aimCancel(); setTimeout(updateInstallBtn,0);
+  montanteStop(); aimCancel(); setTimeout(updateInstallBtn,0);
   endPractice(); setLayout();
   state.demo=true; state.paused=false; applyRoles(); resetScore(); helpEl.hidden=true;
   hudEl.hidden=true; pauseEl.hidden=true; endEl.hidden=true; menuEl.hidden=false; bannerEl.hidden=true; document.getElementById('hint').hidden=true; document.body.classList.remove('serving');
@@ -2747,6 +2849,7 @@ function togglePause(){
   if(state.paused) document.getElementById('resumeBtn').focus();
 }
 function matchOver(w){
+  document.getElementById('endEyebrow').textContent='Fin du match';
   matchStop('match_end',{won:w===ME.team, sets:S.sets.map(s=>s[0]+'-'+s[1]).join(' ')});
   state.mode='idle'; R.live=false; hudEl.hidden=true; document.getElementById('hint').hidden=true; document.body.classList.remove('serving');
   document.getElementById('endTitle').textContent=SINGLE?(w===0?'Victoire !':'Défaite'):('Victoire des '+TEAM[w]);
@@ -2764,7 +2867,8 @@ document.getElementById('resumeBtn').addEventListener('click',togglePause);
 document.getElementById('soundBtn').addEventListener('click',()=>{ audioInit(); setSound(!soundOn); });
 setSound(soundOn);
 document.getElementById('quitBtn').addEventListener('click',()=>{ matchStop('match_quit',{where:'pause'}); if(NET.role) resetNet(); toMenu(); });
-document.getElementById('againBtn').addEventListener('click',()=>{ if(NET.role==='host') startNetMatch(); else startMatch(); });
+document.getElementById('againBtn').addEventListener('click',()=>{ if(NET.role==='host') startNetMatch(); else if(state.lastMode==='montante') startMontante(); else startMatch(); });
+document.getElementById('montanteBtn').addEventListener('click',startMontante);
 document.getElementById('menuBtn').addEventListener('click',()=>{ if(NET.role) resetNet(); toMenu(); });
 
 /* ===================== application installable (PWA) ===================== */
@@ -3100,6 +3204,7 @@ function guestPointWon(sc){
   for(const t of [0,1]) if(sc[2][t]>P[2][t] || sc[1][t]>P[1][t] || (sc[0].length>P[0].length && sc[0][sc[0].length-1][t]>sc[0][sc[0].length-1][1-t])) return matchPoint(t);
 }
 function guestEnd(m){
+  document.getElementById('endEyebrow').textContent='Fin du match';
   matchStop('match_end',{won:m.w===ME.team, sets:(m.sets||[]).map(s=>ME.team===0?s[0]+'-'+s[1]:s[1]+'-'+s[0]).join(' ')});
   state.mode='idle'; hudEl.hidden=true; document.getElementById('hint').hidden=true; document.body.classList.remove('serving');
   document.getElementById('endTitle').textContent=m.w===ME.team?'Victoire !':'Défaite';
