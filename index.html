@@ -754,7 +754,9 @@ const DIFF = {
 };
 const LEVEL={easy:'1/2/3',mid:'3/4',normal:'4/5/6',pro:'7/8'}; // libellés affichés et envoyés à la mesure d'audience
 const CV_RATE=0.3; // part des balles profondes que l'IA choisit de jouer en contre-vitre
-const ballScale=()=>state.demo?1:(DIFF[settings.diff].ballScale||1); // la balle vit plus lentement : -32 % en niveau 1/2/3, -12 % en 4/5/6, -5 % en 7/8
+// la balle vit plus lentement : -32 % en niveau 1/2/3, -12 % en 4/5/6, -5 % en 7/8
+// Montante / Descendante : la vitesse suit le niveau du joueur (jamais plus lente sur les petits terrains), seuls les adversaires changent
+const ballScale=()=>state.demo?1:state.montante?Math.max(DIFF[state.montante.userDiff].ballScale||1, DIFF[settings.diff].ballScale||1):(DIFF[settings.diff].ballScale||1);
 
 /* ===================== renderer ===================== */
 const stage = document.getElementById('stage');
@@ -1912,12 +1914,14 @@ function doHit(pl,type,q,trick,forceCV,pw){
   if(pw>0 && !state.perfect){ sigma*=1+1.6*pw; if(Math.random()<0.12*pw) netErr=true; } // la puissance se paie en précision
   const xl=CW-(doubleVitre?0.55:0.7); let tx=clamp(aimX,-xl,xl)+gauss()*sigma;
   if(!pl.human) tx=clamp(tx,-(CW-0.3),CW-0.3); // l'IA rate en longueur ou dans le filet, rarement en tapant le côté avant le rebond
+  // Montante / Descendante : sur les terrains du bas, les adversaires offrent parfois une faute directe (filet ou balle longue), pour lancer le joueur
+  if(!pl.human && t===1 && !netErr && Math.random()<montanteGift()){ if(Math.random()<0.45) netErr=true; else tz+=od*rand(1.8,2.8); }
   const tz2=tz+gauss()*sigma*0.75+long;
   ball.kick=0; ball.trick=null;
   if(trick){ eff='smash'; ball.v.copy(trick.v); ball.kick=trick.kick; ball.trick=trick.ok?trick.kind:null; }
   else if(cv){ eff='contre'; ball.v.copy(cv); } else ball.v.copy(solve(p0,tx,tz2,T,netErr));
   // la balle reste jouable (règle FIP), mais un POR 3 / POR 4 réussi est dur à défendre : l'IA ne s'y retrouve qu'une fois sur 5 à 1 sur 2 selon le niveau
-  ball.trickSave = Math.random() < ({easy:0.2,normal:0.35,pro:0.5}[settings.diff]||0.35);
+  ball.trickSave = Math.random() < ({easy:0.2,mid:0.28,normal:0.35,pro:0.5}[settings.diff]||0.35);
   ball.netTouched=false; ball.rolling=false;
   const wasServeReturn=R.isServe;
   R.lastHitter=t; R.crossed=false; R.bounces=0; R.touchedNet=false; R.isServe=false; R.glass=false; R.gh=0; R.gw='';
@@ -1953,6 +1957,13 @@ function quality(pl){
 }
 // Frappe du joueur : un smash près du filet ouvre parfois le smash ciblé (ralenti + choix de trajectoire)
 // Équipe IA face à des humains menés au score : un peu plus d'erreurs, sans rien afficher (1 = normal)
+// Montante / Descendante : part des coups adverses donnés en faute directe (terrain 4 : 1 sur 8, terrain 3 : 1 sur 20), moitié moins si le joueur mène
+function montanteGift(){
+  const M=state.montante; if(!M || state.demo) return 0;
+  const g={4:0.13,3:0.05}[M.court]||0; if(!g) return 0;
+  const lead=(S.games[0]-S.games[1])*4+S.points[0]-S.points[1];
+  return lead>=2 ? g*0.5 : g;
+}
 function catchUp(t){
   const h=1-t;
   if(state.demo || players.some(p=>p.team===t && p.human) || !players.some(p=>p.team===h && p.human)) return 1;
