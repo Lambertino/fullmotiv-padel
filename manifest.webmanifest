@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Fullmotiv · Le jeu de padel",
   "short_name": "Fullmotiv",
-  "description": "Jouez au padel en ligne, gratuitement : en 2 contre 2 ou en 1 contre 1, seul ou entre amis.",
+  "description": "Jouez au padel en ligne, gratuitement : en 2 contre 2 ou en 1 contre 1 contre l'ordinateur.",
   "lang": "fr",
   "start_url": "/?source=pwa",
   "scope": "/",
