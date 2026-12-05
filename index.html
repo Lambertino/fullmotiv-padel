@@ -1707,11 +1707,31 @@ function endPoint(w,label){
   R.live=false; state.mode='over'; state.timer=state.practice?1.0:1.7; state.pending=w; sfx('cheer',{w});
   if(state.practice && w===0) label='BIEN JOUÉ !';
   if(label){ callout(label, ball.p, (w===0)?'good':'bad'); tip(label); }
+  frustration(w,label);
+}
+// ===== Agacement : après plusieurs fautes directes d'affilée, le joueur humain s'énerve contre lui-même =====
+// 2 fautes de suite : il secoue la tête, main sur la tête ; 3 et plus : il frappe le sol avec sa raquette (ou sa vitre s'il en est près)
+const OWN_FAULTS=new Set(['FILET','FAUTE','GRILLAGE','VITRE DIRECTE','DEHORS']);
+function frustration(w,label){
+  if(state.demo) return;
+  for(const p of players) if(p.human && p.team===w) p.errStreak=0; // un point gagné calme tout le monde dans l'équipe
+  const pl=state.lastHitPl;
+  if(!pl || !pl.human || pl.team===w || !(state.dblFault || OWN_FAULTS.has(label))) return;
+  pl.errStreak=(pl.errStreak||0)+1;
+  const now=performance.now()/1000;
+  if(pl.errStreak>=3 && now-(pl.lastRage||-99)>25){ pl.lastRage=now; startRage(pl,Math.abs(pl.pos.z)>8.3?'glass':'floor'); }
+  else if(pl.errStreak===2 || (pl.errStreak>=3 && Math.random()<0.6)) startRage(pl,'annoyed');
+}
+function startRage(pl,kind){
+  pl.rage={kind,t:-0.35,hit:false}; // court délai : on laisse retomber la balle avant la réaction
+  if(state.mode==='over') state.timer=Math.max(state.timer,kind==='annoyed'?1.9:2.5);
+  if(NET.role==='host' && NET.live) netBroadcast({t:'rg',pl:ALL.indexOf(pl),kind});
+  if(!state.demo) track('player_frustration',{kind,streak:pl.errStreak||0,me:pl===ME});
 }
 function serveFault(reason){
   R.live=false;
   if(R.serveNum===1){ R.serveNum=2; state.mode='over'; state.timer=1.4; state.pending=-1; callout('FAUTE',ball.p,'bad'); banner('Faute',reason+' · 2e service',1300); tip('serve'); }
-  else { callout('DOUBLE FAUTE',ball.p,'bad'); endPoint(1-R.server.team,null); tip('serve'); }
+  else { callout('DOUBLE FAUTE',ball.p,'bad'); state.dblFault=true; endPoint(1-R.server.team,null); state.dblFault=false; tip('serve'); }
 }
 function letServe(){ R.live=false; state.mode='over'; state.timer=1.3; state.pending=-2; callout('LET',ball.p,'info'); banner('Let','Service à rejouer',1200); tip('let'); }
 
@@ -1805,7 +1825,7 @@ function startServe(type){
 }
 function executeServe(){
   const s=R.server, o=1-s.team, od=teamDir(o);
-  const tsx=-Math.sign(s.pos.x||1); R.serveTo=tsx;
+  const tsx=-Math.sign(s.pos.x||1); R.serveTo=tsx; state.lastHitPl=s;
   let type=state.serveType, tx, tz, T, sigma;
   const k=K(), lim=CW-0.35;
   if(s.human){ tx=clamp((tsx*2.5+s.inp.x*1.9)*k, tsx>0?0.35:-lim, tsx>0?lim:-0.35); }
@@ -1918,7 +1938,7 @@ function doHit(pl,type,q,trick,forceCV,pw){
   const t=pl.team, o=1-t, od=teamDir(o), p0=ball.p.clone();
   if(pw==null) pw=pl.human?(state.shotPower||0):0;
   const volley=R.bounces===0, glassRet=R.glass;
-  state.hitId++;
+  state.hitId++; state.lastHitPl=pl;
   const opps=players.filter(p=>p.team===o);
   let aimX; const k=K();
   if(pl.human){
@@ -2473,12 +2493,45 @@ function animatePlayer(pl,dt,spd){
   }
   P.armL.sh.rotation.set(lx,0,-0.28); P.armL.el.rotation.x=lel;
   P.chest.rotation.x=0.14*st+run*0.12;
-  P.head.rotation.x=-P.chest.rotation.x*0.8;
+  P.head.rotation.x=-P.chest.rotation.x*0.8; P.head.rotation.y=0;
   let face=pl.team===0?Math.PI:0;
-  if(pl.faceBack>0){ pl.faceBack-=dt; face=pl.team===0?0:Math.PI; } else
+  if(pl.rage && rageAnim(pl,dt)) face=pl.rage.kind==='glass'?(pl.team===0?0:Math.PI):face; // en colère contre la vitre : il se retourne vers elle
+  else if(pl.faceBack>0){ pl.faceBack-=dt; face=pl.team===0?0:Math.PI; } else
   if(!ball.held && sideOf(ball.p.z)===pl.team){ const a=Math.atan2(ball.p.x-pl.pos.x,ball.p.z-pl.pos.z); let df=a-face; while(df>Math.PI) df-=2*Math.PI; while(df<-Math.PI) df+=2*Math.PI; face+=clamp(df,-1.1,1.1)*0.7; }
   P.g.rotation.y=face; P.g.position.copy(pl.pos); P.g.position.y=-0.045*st+Math.abs(sn)*0.035*run;
   P.shadow.position.set(pl.pos.x,0.012,pl.pos.z);
+}
+// Postures d'agacement (temps en s) : renvoie vrai tant que l'animation dure
+const easeIO=u=>u<0.5?2*u*u:1-2*(1-u)*(1-u);
+function rageAnim(pl,dt){
+  const rg=pl.rage, P=pl.parts; rg.t+=dt; const t=rg.t;
+  if(t<0) return false;
+  if(rg.kind==='annoyed'){ // tête qui fait « non », main gauche sur la tête, raquette qui pend
+    if(t>1.5){ pl.rage=null; return false; }
+    const k=t<0.2?t/0.2:t>1.25?(1.5-t)/0.25:1;
+    P.head.rotation.y=Math.sin(t*15)*0.38*k; P.head.rotation.x+=0.25*k;
+    P.chest.rotation.x+=0.32*k;
+    P.armL.sh.rotation.set(-2.7*k-0.45*(1-k),0,-0.28-0.35*k); P.armL.el.rotation.x=-1.1-1.0*k;
+    P.armR.sh.rotation.set(0.15*k-0.55*(1-k),0,0.3-0.15*k); P.armR.el.rotation.x=-1.05+0.9*k;
+    return true;
+  }
+  // coup de raquette rageur : armer (0 → 0,45 s), frapper (→ 0,6 s), rester abattu, puis se remettre (→ 1,9 s)
+  if(t>1.9){ pl.rage=null; return false; }
+  let sx, el, cx, hx;
+  // angles d'épaule relatifs au buste : quand il se penche (cx), le bras part en arrière d'autant, d'où sx ≈ -cx - 0,4 pour viser le sol devant lui
+  if(t<0.45){ const e=easeIO(t/0.45); sx=-0.55-2.6*e; el=-1.05-0.5*e; cx=-0.25*e; hx=-0.2*e; }
+  const g=rg.kind==='glass'; // contre la vitre : frappe horizontale à hauteur de poitrine ; au sol : frappe vers le bas, buste penché
+  if(t>=0.45 && t<0.6){ const e=easeIO((t-0.45)/0.15); sx=-3.15+(g?1.35:1.95)*e; el=-1.55+1.45*e; cx=-0.25+(g?0.55:1.05)*e; hx=-0.2+(g?0.3:0.65)*e; }
+  else if(t>=0.6){ const k=t<1.4?1:1-(t-1.4)/0.5; sx=-0.55-(g?1.25:0.65)*k; el=-1.05+0.95*k; cx=(g?0.3:0.8)*k; hx=(g?0.5:0.45)*k; }
+  P.armR.sh.rotation.set(sx,0,0.15); P.armR.el.rotation.x=el; P.chest.rotation.x+=cx; P.head.rotation.x+=hx; P.chest.rotation.y=0;
+  P.armL.sh.rotation.set(-0.2,0,-0.5); P.armL.el.rotation.x=-0.4;
+  if(!rg.hit && t>=0.58){ // impact : onde, son sourd, petite secousse pour le joueur concerné
+    rg.hit=true; const sd=teamDir(pl.team);
+    if(rg.kind==='glass'){ ripple(pl.pos.x,1.25,sd*9.95,'back',0xff6f9c); play('glass',{v:1}); }
+    else { ripple(pl.pos.x,0.03,pl.pos.z-sd*0.75,'floor',0xff6f9c); play('bounce',{v:1}); play('hit',{v:0.55}); }
+    if(pl===ME){ feel(0.04,0.25); buzz(35); }
+  }
+  return true;
 }
 let tClock=0;
 function updateVisuals(dt){
@@ -2968,6 +3021,7 @@ function guestOnData(m){
   else if(m.t==='c'){ const cls=ME.team===1?({good:'bad',bad:'good'}[m.cls]||m.cls):m.cls; callout(m.text,new V3(m.x,m.y,m.z),cls); }
   else if(m.t==='bn'){ banner(m.main,m.sub,m.ms); }
   else if(m.t==='r'){ ripple(m.x,m.y,m.z,m.wall,m.c); }
+  else if(m.t==='rg'){ const p=ALL[m.pl]; if(p) p.rage={kind:m.kind,t:-0.35,hit:false}; }
   else if(m.t==='sn'){ play(m.k,m); if(m.k==='hit' && ALL[m.pl]===ME) buzz(hitBuzz(m)); }
   else if(m.t==='end'){ guestEnd(m); }
   else if(m.t==='bye'){ guestHostLeft(); }
