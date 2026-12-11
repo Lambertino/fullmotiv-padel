@@ -1779,7 +1779,15 @@ function executeServe(){
   else { const d=DIFF[s.team===0?partnerDiff():settings.diff]; sigma=d.err*(R.serveNum===1?0.42:0.22); }
   tx+=gauss()*sigma; tz+=gauss()*sigma*0.8;
   const p0=ball.p.clone();
-  const v=solve(p0,tx,tz,T, Math.random()<(s.human?(type==='smash'?0.07:0.025):0.03));
+  let netOk=Math.random()<(s.human?(type==='smash'?0.07:0.025):0.03);
+  if(!s.human){ const dk=s.team===0?partnerDiff():settings.diff;
+    if(Math.random()<(SERVE_MISS[dk]||0.09)*(R.serveNum===2?0.3:1)){ const r=Math.random();
+      if(r<0.3) tx=-tsx*rand(0.15,0.7)*k;                                   // de l'autre côté de la ligne centrale
+      else if(r<0.6) tz=od*rand(7.4,8.4);                                   // au-delà de la ligne de service
+      else if(r<0.8){ tz=od*rand(0.6,1.6); T=0.55; netOk=true; }            // dans le filet
+      else { tx=tsx*(CW-0.4); tz=od*rand(3.6,5.2); T=0.72; }                // en bout de carré, file dans le grillage après le rebond
+    } }
+  const v=solve(p0,tx,tz,T, netOk);
   ball.v.copy(v); ball.kick=0; ball.netTouched=false; ball.rolling=false; ball.outside=false;
   R.lastHitter=s.team; R.crossed=false; R.bounces=0; R.isServe=true; R.touchedNet=false; R.live=true;
   ball.trick=null; ball.trickSave=false; R.glass=false; R.gh=0; R.gw=''; state.hitId++; // rien ne reste du point précédent : un POR 3/4 sorti ne bloquait plus le retour de service de l'IA
@@ -1919,8 +1927,10 @@ function doHit(pl,type,q,trick,forceCV,pw){
     T=dist/sp;
   }
   let sigma, netErr;
+  let miss=null; // faute directe de l'IA : filet, balle longue, lob trop long, balle large (vitre ou grillage avant le rebond)
   if(pl.human){ sigma=0.28+(1-q)*1.25; netErr=Math.random()<(1-q)*0.18; if(state.perfect){ sigma*=0.5; netErr=false; } }
-  else { const d=DIFF[t===0?partnerDiff():settings.diff], cu=catchUp(t); sigma=d.err*(0.55+(1-q))*cu; if(Math.random()<d.bad*cu) sigma*=2.6; netErr=Math.random()<d.bad*0.35*cu; }
+  else { const d=DIFF[t===0?partnerDiff():settings.diff], cu=catchUp(t); sigma=d.err*(0.55+(1-q))*cu; if(Math.random()<d.bad*cu) sigma*=2.6; netErr=false;
+    if(!trick && !cv && Math.random()<d.bad*0.05*cu+(t===1?montanteGift():0)) miss=pickMiss(p0,eff); }
   if(eff==='smash') sigma*=1.25;
   if(doubleVitre) sigma*=0.6;
   if(cv) pw=0;
@@ -1928,8 +1938,13 @@ function doHit(pl,type,q,trick,forceCV,pw){
   if(pw>0 && !state.perfect){ sigma*=1+1.6*pw; if(Math.random()<0.12*pw) netErr=true; } // la puissance se paie en précision
   const xl=CW-(doubleVitre?0.55:0.7); let tx=clamp(aimX,-xl,xl)+gauss()*sigma;
   if(!pl.human) tx=clamp(tx,-(CW-0.3),CW-0.3); // l'IA rate en longueur ou dans le filet, rarement en tapant le côté avant le rebond
-  // Montante / Descendante : sur les terrains du bas, les adversaires offrent parfois une faute directe (filet ou balle longue), pour lancer le joueur
-  if(!pl.human && t===1 && !netErr && Math.random()<montanteGift()){ if(Math.random()<0.45) netErr=true; else tz+=od*rand(1.8,2.8); }
+  if(miss){ // la faute choisie remplace la cible ; l'imprécision habituelle s'ajoute ensuite
+    sigma=Math.min(sigma,0.25);
+    if(miss==='net'){ netErr=true; tz=od*rand(0.7,2.0); T=Math.max(0.32,Math.hypot(tx-p0.x,tz-p0.z)/16); }
+    else if(miss==='long'){ tz=od*rand(10.5,11.3); if(eff!=='lob') T=Math.max(T,Math.hypot(tx-p0.x,tz-p0.z)/17); }
+    else if(miss==='lob'){ eff='lob'; pw=0; tz=od*rand(10.4,11.2); T=rand(1.85,2.2); }
+    else { tx=(Math.sign(tx)||1)*(CW+rand(0.4,1.3)); tz=od*rand(3.0,7.5); T=Math.hypot(tx-p0.x,tz-p0.z)/14; }
+  }
   const tz2=tz+gauss()*sigma*0.75+long;
   ball.kick=0; ball.trick=null;
   if(trick){ eff='smash'; ball.v.copy(trick.v); ball.kick=trick.kick; ball.trick=trick.ok?trick.kind:null; }
@@ -1971,6 +1986,16 @@ function quality(pl){
 }
 // Frappe du joueur : un smash près du filet ouvre parfois le smash ciblé (ralenti + choix de trajectoire)
 // Équipe IA face à des humains menés au score : un peu plus d'erreurs, sans rien afficher (1 = normal)
+// Type de faute directe de l'IA, pour varier ce que voit le joueur
+function pickMiss(p0,eff){
+  const deep=Math.abs(p0.z)>6.5, r=Math.random();
+  if(eff==='lob') return r<0.7?'lob':'wide';
+  if(eff==='smash' || eff==='bandeja') return r<0.5?'net':r<0.8?'long':'wide';
+  if(deep) return r<0.25?'net':r<0.5?'long':r<0.82?'lob':'wide';
+  return r<0.35?'net':r<0.68?'long':r<0.85?'lob':'wide';
+}
+// Fautes de service de l'IA (1er service ; le 2e est bien plus sûr) : à côté de la ligne centrale, trop long, filet, ou grillage après le rebond
+const SERVE_MISS={mt4:0.2,easy:0.14,mid:0.12,normal:0.09,pro:0.06,mate:0.08,matePro:0.05};
 // Montante / Descendante : part des coups adverses donnés en faute directe (terrain 4 : 1 sur 5, terrain 3 : 1 sur 14), moins si le joueur mène nettement
 function montanteGift(){
   const M=state.montante; if(!M || state.demo) return 0;
