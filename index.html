@@ -1897,12 +1897,14 @@ function doHit(pl,type,q,trick,forceCV,pw){
   state.hitId++; state.lastHitPl=pl;
   const opps=players.filter(p=>p.team===o);
   let aimX; const k=K();
+  const openAim=()=>{ const cands=[-3.8,-2.2,-0.6,0.6,2.2,3.8].map(c=>c*k);
+    let best=0,bs=-1; for(const c of cands){ const sc=Math.min(...opps.map(op=>Math.abs(op.pos.x-c)))+Math.random()*1.4; if(sc>bs){bs=sc;best=c;} } return best; };
   if(pl.human){
-    aimX = (Math.abs(pl.inp.x)>0.2 ? pl.inp.x*3.7 : -Math.sign(p0.x||1)*rand(1.4,2.6))*k;
+    // sans direction choisie : croisé par défaut ; en Montante / Descendante (terrains 4 et 3), le coup part vers l'espace libre, comme l'IA
+    const assist=state.montante && state.montante.court>=3;
+    aimX = Math.abs(pl.inp.x)>0.2 ? pl.inp.x*3.7*k : assist ? openAim() : -Math.sign(p0.x||1)*rand(1.4,2.6)*k;
   } else {
-    const cands=[-3.8,-2.2,-0.6,0.6,2.2,3.8].map(c=>c*k);
-    let best=0,bs=-1; for(const c of cands){ const sc=Math.min(...opps.map(op=>Math.abs(op.pos.x-c)))+Math.random()*1.4; if(sc>bs){bs=sc;best=c;} }
-    aimX=best;
+    aimX=openAim();
   }
   let eff=type, tz, T, cv=null;
   const back=Math.abs(p0.z)>6.2;
@@ -1963,7 +1965,7 @@ function doHit(pl,type,q,trick,forceCV,pw){
   sfx('hit',{pl:ALL.indexOf(pl),pw:pl.human?pw:0,v:state.perfect||pw>0.6?1:eff==='smash'?1:eff==='lob'||eff==='contre'?0.55:0.75});
   if(eff==='contre'){ pl.faceBack=0.5; callout('CONTRE-VITRE !',p0,pl.team===0?'good':'info'); tip('contre'); }
   state.planT=0;
-  for(const p of opps) p.react=DIFF[o===0?partnerDiff():settings.diff].react;
+  for(const p of opps) p.react=DIFF[o===0?partnerDiff():settings.diff].react+(pl.human && state.montante ? ({4:0.2,3:0.08}[state.montante.court]||0) : 0); // Montante, terrains du bas : les adversaires démarrent plus tard sur les coups du joueur
   if(pl.human && !state.demo){
     let label=null;
     if(trick) label=trick.kind==='por3'?'SMASH POR 3':trick.kind==='por4'?'SMASH POR 4':trick.kind==='zone'?(pw>=0.5?'SMASH PUISSANT':'SMASH !'):'SMASH DANS LA VITRE';
