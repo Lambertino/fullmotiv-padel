@@ -1238,6 +1238,7 @@ function fadeNearWall(root){
     if(!o.isMesh || o.userData.baseMat || z<9.5 || z>10.6 || o.position.y<0.6 || Math.abs(o.position.x)>5.6) return;
     const m=o.material.clone(); m.transparent=true; m.depthWrite=false;
     m.opacity=o.userData.edge ? 0.75 : Math.min(m.opacity==null?1:m.opacity, m.map?0.12:0.22);
+    if(m.isMeshPhysicalMaterial){ m.color.setHex(0x3f6b66); m.opacity=0.08; } // vitre proche : verre teinté et non blanc, sinon le soleil l'éclaire comme un voile sur le fond du terrain
     o.userData.baseMat=o.material; o.material=m; // baseMat : la matière d'origine, qui sert aussi à regrouper les pièces à fusionner
   });
 }
