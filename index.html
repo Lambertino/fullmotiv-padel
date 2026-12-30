@@ -1601,34 +1601,12 @@ function noiseHit(t,type,freq,q,peak,dec,a=0.002){
   return g;
 }
 function tone(t,f0,f1,peak,dec,type='sine'){ const o=AC.createOscillator(); o.type=type; o.frequency.setValueAtTime(f0,t); o.frequency.exponentialRampToValueAtTime(f1,t+dec); const g=AC.createGain(); env(g,t,0.003,peak,dec); o.connect(g).connect(MASTER); o.start(t); o.stop(t+dec+0.05); }
-// Frappe de padel : modes propres de la raquette (sinusoïdes très amorties), claquement de la balle, mousse, puis premières réflexions sur les vitres.
-// Calculée une fois au démarrage du son, en plusieurs variantes pour ne jamais entendre deux fois la même frappe.
-function hitSamples(rate,kind,seed){
-  let r=seed*9301+49297; const rnd=()=>{ r=(r*16807)%2147483647; return r/2147483647; };
-  const K={soft:{f:0.94,d:1.0,click:0.16,low:0.30,drive:1.0},hit:{f:1,d:1,click:0.42,low:0.34,drive:1.5},power:{f:0.94,d:1.15,click:0.75,low:0.4,drive:2.0}}[kind], det=0.97+rnd()*0.06;
-  const modes=[[205,K.low,0.017],[430,0.42,0.011],[815,1,0.0085],[1260,0.62,0.006],[1930,0.42,0.004],[2980,0.26,0.0026]].map(([f,a,d])=>[f*K.f*det*(0.985+rnd()*0.03),a*(0.85+rnd()*0.3),d*K.d,rnd()*0.6]);
-  const n=Math.ceil(rate*0.2), dry=new Float32Array(n), out=new Float32Array(n); let lp=0, hp=0, pv=0;
-  for(let i=0;i<n;i++){ const t=i/rate, w=rnd()*2-1; let s=0;
-    for(const [f,a,d,p] of modes) s+=a*Math.exp(-t/d)*Math.sin(6.28318*f*t+p);
-    lp+=(w-lp)*0.22; hp=0.6*(hp+w-pv); pv=w;
-    s+=lp*1.1*Math.exp(-t/0.0055)+hp*K.click*Math.exp(-t/0.0011);
-    dry[i]=Math.tanh(s*K.drive*Math.min(1,t/0.00035))/Math.tanh(K.drive*1.4); }
-  const refl=[[0.0093,0.2],[0.0147,-0.15],[0.0221,0.13],[0.0318,-0.09],[0.0437,0.07],[0.0592,-0.05],[0.0781,0.035],[0.1013,-0.022]].map(([d,g])=>[Math.round(d*(0.95+rnd()*0.1)*rate),g]);
-  let q=0, pk=0; for(let i=0;i<n;i++){ let e=0; for(const [d,g] of refl) if(i>=d) e+=dry[i-d]*g; q+=(e-q)*0.35; out[i]=(dry[i]+q)*Math.min(1,(n-i)/(rate*0.02)); pk=Math.max(pk,Math.abs(out[i])); }
-  for(let i=0;i<n;i++) out[i]/=pk; return out;
-}
-const HITS={};
-function hitSound(kind,vol,rate){
-  const set=HITS[kind]||(HITS[kind]=[1,2,3,4].map(i=>{ const d=hitSamples(AC.sampleRate,kind,i*7+kind.length), b=AC.createBuffer(1,d.length,AC.sampleRate); b.getChannelData(0).set(d); return b; }));
-  let i=(Math.random()*set.length)|0; if(i===HITS.last) i=(i+1)%set.length; HITS.last=i;
-  const n=AC.createBufferSource(), g=AC.createGain(); n.buffer=set[i]; n.playbackRate.value=rate; g.gain.value=vol; n.connect(g).connect(MASTER); n.start();
-}
 const sfxLast={};
 function play(k,o={}){
   if(!AC || !soundOn || state.demo || AC.state!=='running') return;
   const t=AC.currentTime; if(t-(sfxLast[k]||0)<0.04) return; sfxLast[k]=t; // pas de rafale sur un même son
   const v=(o.v||0.7)*(0.9+Math.random()*0.2), f=0.94+Math.random()*0.12; // ±10 % de volume, ±6 % de hauteur
-  if(k==='hit') hitSound((o.pw||0)>0.5||(o.v||0)>=1?'power':(o.v||0.7)<0.6?'soft':'hit',0.62*v,f);
+  if(k==='hit'){ noiseHit(t,'bandpass',1700*f,1.2,0.5*v,0.05); tone(t,190*f,85*f,0.45*v,0.07,'triangle'); }
   else if(k==='bounce'){ tone(t,130*f,60*f,0.28*v/0.7,0.08); noiseHit(t,'lowpass',700*f,0.7,0.08,0.05); }
   else if(k==='glass'){ noiseHit(t,'bandpass',950*f,5,0.32*v/0.7,0.16); tone(t,330*f,250*f,0.16,0.22); }
   else if(k==='cheer'){ const mine=ME && o.w===ME.team, cf=state.montante?[1,1.35,1.12,0.9,0.7][state.montante.court]:1; noiseHit(t,'bandpass',1150,0.6,(mine?0.2:0.08)*cf,mine?1.5:0.8,0.25); } // public plus nombreux en montant
