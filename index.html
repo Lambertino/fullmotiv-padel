@@ -869,7 +869,10 @@ if(Q>=3){
   const rt=new THREE.WebGLRenderTarget(1,1,{samples:4,type:THREE.HalfFloatType});
   composer=new EffectComposer(renderer,rt);
   composer.addPass(new RenderPass(scene,camera));
-  const ao=new GTAOPass(scene,camera,1,1); ao.blendIntensity=0.75; ao.updateGtaoMaterial({radius:0.45,distanceExponent:1.4,thickness:1.2,scale:1}); composer.addPass(ao);
+  const ao=new GTAOPass(scene,camera,1,1); ao.blendIntensity=1; ao.updateGtaoMaterial({radius:0.6,distanceExponent:1.4,thickness:1.2,scale:1});
+  // vitres, grillage, filet et repères au sol ne comptent pas comme des murs : sans cela, tout ce qui est derrière la vitre proche n'a aucune ombre de contact
+  ao.overrideVisibility=function(){ const c=this._visibilityCache; this.scene.traverse(o=>{ c.set(o,o.visible); if(o.isPoints || o.isLine || o.isMesh && [].concat(o.material).every(m=>m.transparent)) o.visible=false; }); };
+  composer.addPass(ao);
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(1,1),0.22,0.5,1.0));
   composer.addPass(new OutputPass());
 }
@@ -1048,6 +1051,32 @@ function wearMat(m){
         normal=normalize(normal-(viewMatrix*vec4(d.x,0.0,-d.y,0.0)).xyz); }`)); };
   return m;
 }
+// Ombres de contact au sol, à toutes les qualités : un rectangle flou par objet posé (pieds, poteaux, panneaux, bancs…), le tout en un seul ordre de dessin.
+// Emplacements 0 à 11 : corps, pied gauche et pied droit de chacun des 4 joueurs. Ensuite le terrain, puis la salle.
+const CONTACT={n:12,max:120,hall:[]};
+{ const g=new THREE.InstancedBufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute([-1,0,-1,-1,0,1,1,0,1,1,0,-1],3)); g.setIndex([0,1,2,0,2,3]);
+  CONTACT.a=new THREE.InstancedBufferAttribute(new Float32Array(CONTACT.max*4),4); CONTACT.b=new THREE.InstancedBufferAttribute(new Float32Array(CONTACT.max*4),4);
+  CONTACT.a.setUsage(THREE.DynamicDrawUsage); CONTACT.b.setUsage(THREE.DynamicDrawUsage);
+  g.setAttribute('cA',CONTACT.a); g.setAttribute('cB',CONTACT.b); g.instanceCount=CONTACT.n;
+  const m=new THREE.ShaderMaterial({transparent:true,depthWrite:false,
+    vertexShader:`attribute vec4 cA,cB; varying vec2 vP; varying vec4 vB; void main(){ vB=cB; vP=position.xz*(cB.xy+cB.z); float c=cos(cA.w), s=sin(cA.w);
+      gl_Position=projectionMatrix*viewMatrix*vec4(cA.x+c*vP.x+s*vP.y,cA.y,cA.z-s*vP.x+c*vP.y,1.0); }`,
+    fragmentShader:`varying vec2 vP; varying vec4 vB; void main(){ float k=max(0.0,1.0-length(max(abs(vP)-vB.xy,0.0))/vB.z); gl_FragColor=vec4(0.0,0.0,0.0,vB.w*k*k); }`});
+  CONTACT.mesh=new THREE.Mesh(g,m); CONTACT.mesh.frustumCulled=false; CONTACT.mesh.renderOrder=-1; scene.add(CONTACT.mesh); }
+// x, z, demi-largeur, demi-profondeur, flou (m), force (0 à 1), angle
+function contact(i,x,z,hx,hz,soft,k,ry=0){ CONTACT.a.setXYZW(i,x,0.01,z,ry); CONTACT.b.setXYZW(i,hx,hz,soft,k); CONTACT.a.needsUpdate=CONTACT.b.needsUpdate=true; }
+function contactsFixed(W){ // pieds de vitres, poteaux, filet et panneaux du terrain, puis la salle
+  const L=[], sides=[1,-1];
+  for(const s of sides){
+    L.push([0,s*10,W,0.02,0.7,0.42]);
+    for(const t of sides) L.push([s*W,t*(DOOR1+10)/2,0.02,(10-DOOR1)/2,0.6,0.42], [s*(W+0.02),t*DOOR1,0.05,0.05,0.28,0.5]);
+    for(let z=-10;z<=10;z+=2) L.push([s*W,z,0.05,0.05,0.28,0.5]);
+    for(const z of [-7.2,-3,3,7.2]) L.push([s*(W+1.3),z,0.09,1.95,0.65,0.6]);
+  }
+  L.push([0,0,W,0.02,0.5,0.4]);
+  let i=12; for(const c of [...L,...CONTACT.hall]){ if(i>=CONTACT.max) break; contact(i++,...c); }
+  CONTACT.mesh.geometry.instanceCount=i;
+}
 function randomSurface(){ let i; do{ i=Math.random()*SURFACES.length|0; } while(i===surface); setSurface(i); }
 // Terrain (sol, lignes, vitres, grillage, filet, sponsors) : reconstruit quand on passe du double au simple.
 let courtG=null;
@@ -1144,6 +1173,7 @@ function buildCourt(W){
     const t=bandTex(SLOTS.sideBoards[i],1024,140,1,1);
     for(const xs of [1,-1]){ const b=new THREE.Mesh(new THREE.BoxGeometry(0.18,0.8,3.9),boardM); b.position.set(xs*(W+1.3),0.4,z); add(b); decal(t,3.9,0.8,xs*(W+1.2),0.4,z,xs>0?-Math.PI/2:Math.PI/2); }
   });
+  contactsFixed(W);
   fadeNearWall(courtG);
   // décor du terrain fusionné par matière (le filet tourne avec la vue : il reste à part)
   mergeStatic([...courtG.children], courtG, m=>fadeTag(m,W));
@@ -1201,6 +1231,11 @@ function buildArena(){
   const ag=new THREE.PlaneGeometry(70,80,28,32).toNonIndexed(); facet(ag,0xb22a25,0.015); // sol hors terrain en rouge, comme sur les courts de compétition
   const rm=RUBBER.map.clone(), rn=RUBBER.nrm.clone(); for(const t of [rm,rn]){ t.needsUpdate=true; t.repeat.set(40,46); }
   const arena=new THREE.Mesh(ag, mat(0xffffff,{vertexColors:true,roughness:0.85,map:rm,normalMap:rn,normalScale:new THREE.Vector2(0.3,0.3)})); arena.receiveShadow=true; arena.rotation.x=-Math.PI/2; arena.position.y=-0.02; scene.add(arena);
+  // objets posés hors du terrain : panneaux d'angle, panneau du fond, gradins, bancs, chaise d'arbitre, projecteurs
+  for(const xs of [1,-1]){ const h=CONTACT.hall;
+    for(const zs of [1,-1]){ h.push([xs*7.2,zs*11.4,1.3,0.25,0.6,0.5,zs<0?-xs*0.55:Math.PI+xs*0.55], [xs*7.6,zs*12.2,0.1,0.1,0.35,0.45]); }
+    h.push([xs*8.6,-1,0.52,13,0.9,0.5], [xs*(CW_MAX+2.1),xs*2.2,0.2,1.05,0.4,0.4]); }
+  CONTACT.hall.push([0,-11.6,6,0.09,0.6,0.5], [0,-13.6,15,0.52,0.9,0.5], [-(CW_MAX+1.4),0,0.3,0.3,0.4,0.35]);
   buildCourt(CW);
   const metal=mat(0x1d2b2a,{metalness:0.75,roughness:0.35});
   // corner A-frames
@@ -1248,7 +1283,7 @@ function buildArena(){
       vec3 seat=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz; float ph=fract(sin(dot(seat.xz,vec2(12.9898,78.233)))*43758.5453), ch=uCheer*smoothstep(0.,.35,uCheer*1.35-ph*.6);
       if(part>1.5){ vec3 d=transpose(mat3(instanceMatrix))*(uBall-seat); float a=clamp(atan(d.x,d.z),-1.1,1.1)*(.65+.35*ph), c=cos(a), s=sin(a); transformed.xz=vec2(c*transformed.x+s*transformed.z,c*transformed.z-s*transformed.x); }
       else if(part>.5){ float a=-ch*(2.2+.4*sin(uT*13.+ph*6.28)), c=cos(a), s=sin(a); vec2 q=transformed.yz-vec2(.69,0.); transformed.yz=vec2(c*q.x-s*q.y,s*q.x+c*q.y)+vec2(.69,0.); }
-      transformed.x+=sin(uT*.9+ph*25.)*.016*transformed.y; transformed.y+=ch*abs(sin(uT*7.+ph*6.28))*.15;`); }; return m; };
+      transformed.x+=sin(uT*.9+ph*25.)*.016*transformed.y; transformed.y+=ch*abs(sin(uT*7.+ph*6.28))*.15;`+(LITE?'\nvColor*=mix(.5,1.,smoothstep(.2,.72,position.y));':'')); }; return m; }; // sans GTAO : bas du corps assombri, entre les rangs
   const make=l=>new THREE.InstancedMesh(join(l),crowdMat(),people.length), bodies=make(cloth), heads=make(flesh), hairs=make(hair), legsI=make(trousers);
   const pal=[0x2c4a45,0x3b2f5e,0x1f5a52,0x5a2c44,0x7fa39a,0x23413d,0xb8c9c4,0xd9d2c4,0x34507a,0x7a3355,0x8a5a3a], skins=[0xe8b996,0xc68e68,0x8d5a3b,0xf1cfb0,0x6b4128], hairPal=[0x1a1412,0x3a2618,0x6b4a2b,0xa8804a,0x111111,0x8c8c8c,0x552a1a,0xff9fbe,0xf3efe6], denim=[0x1c2738,0x22303f,0x2b2b30,0x3a3a44,0x4a4234];
   const o=new THREE.Object3D(), c=new THREE.Color(), pick=a=>a[(Math.random()*a.length)|0];
@@ -1584,11 +1619,9 @@ function buildPlayerMesh(o){
   const armR=mkArm(-1,true), armL=mkArm(1,false); // droitiers : vu de dos, la raquette est à droite (l'avant du corps est +z)
   bakeParts(g, bodyMaterial());
   for(const q in M) M[q].dispose();
-  const shadow=new THREE.Mesh(new THREE.CircleGeometry(0.42,24),basic(0x000000,{transparent:true,opacity:0.14,depthWrite:false}));
-  shadow.rotation.x=-Math.PI/2; shadow.position.y=0.012;
   g.traverse(m=>{ if(!m.isMesh || m.material.transparent) return; m.geometry.computeBoundingSphere(); m.castShadow=m.geometry.boundingSphere.radius>(LITE?0.1:0.05); });
   for(const p of [skirt,tail]) if(LITE && p) p.traverse(m=>{ m.castShadow=false; });
-  return {g, legs, chest, head, armR, armL, shadow, num, skirt, tail, number:o.number};
+  return {g, legs, chest, head, armR, armL, num, skirt, tail, number:o.number};
 }
 // Une seule matière par joueur : la rugosité (peau, tissu, cheveux) est lue sommet par sommet
 function bodyMaterial(){
@@ -1604,7 +1637,7 @@ const ALL=[], players=[]; // ALL : les 4 joueurs ; players : ceux en jeu (2 en s
 const P=(t,i)=>ALL.find(p=>p.team===t && p.idx===i);
 function makePlayer(team, idx, name, colors, human){
   const parts=buildPlayerMesh(colors);
-  scene.add(parts.g); scene.add(parts.shadow);
+  scene.add(parts.g); parts.slot=ALL.length*3;
   const sideSign=(team===0?1:-1)*(idx===0?1:-1);
   const p={team, idx, name, human:false, ctl:human?'local':'ai', inp:{x:0,z:0}, sideSign, pos:new V3(sideSign*2.4,0,teamDir(team)*7.5), vel:new V3(), parts,
     phase:Math.random()*6, swing:0, swingType:'volley', queued:null, react:0, intercept:null, assigned:false, speed:4.6, reach:1.05};
@@ -2817,8 +2850,12 @@ function animatePlayer(pl,dt,spd){
   if(P.skirt) P.skirt.rotation.set(-0.05*run-cr*0.15,0,sn*0.06*run);
   if(pl.rage) rageAnim(pl,dt);
   P.g.rotation.y=pl.yaw; P.g.position.copy(pl.pos); P.g.position.y=Math.max(len-0.872,-0.2)+hop+pose[13]+Math.abs(cs)*0.03*run; // la jambe la plus tendue touche le sol
-  P.shadow.position.set(pl.pos.x,0.012,pl.pos.z);
+  // ombres de contact : une large sous le corps, une nette sous chaque pied, qui s'efface quand il se lève
+  contact(P.slot,pl.pos.x,pl.pos.z,0.08,0.05,0.6,0.42,pl.yaw);
+  for(let i=0;i<2;i++){ const f=P.legs[i].foot; f.updateWorldMatrix(true,false); footV.set(0,-0.05,0.05).applyMatrix4(f.matrixWorld);
+    contact(P.slot+1+i,footV.x,footV.z,0.025,0.1,0.2,0.85*clamp(1-(footV.y-0.02)/0.22,0,1),pl.yaw); }
 }
+const footV=new V3();
 // Postures d'agacement (temps en s) : renvoie vrai tant que l'animation dure
 const easeIO=u=>u<0.5?2*u*u:1-2*(1-u)*(1-u);
 function rageAnim(pl,dt){
@@ -3000,7 +3037,7 @@ function loadSettings(){
 function setLayout(single=settings.players==='1v1'){
   if(single!==SINGLE || !courtG){ SINGLE=single; CW=single?3:5; buildCourt(CW); }
   players.length=0;
-  for(const p of ALL){ const on=!single || p.idx===0; p.parts.g.visible=p.parts.shadow.visible=on; if(on) players.push(p); }
+  for(const p of ALL){ const on=!single || p.idx===0; p.parts.g.visible=on; if(on) players.push(p); else for(let i=0;i<3;i++) contact(p.parts.slot+i,0,0,0,0,0.1,0); }
   // côté préféré du joueur
   const left=settings.side==='left';
   for(const p of ALL) p.sideSign=(p.team===0?1:-1)*(p.idx===0?1:-1)*(p.team===0 && left?-1:1);
