@@ -851,7 +851,23 @@ scene.add(new THREE.HemisphereLight(0xdfeee9, 0x2a1210, 0.7));
 const sun = new THREE.DirectionalLight(0xfff6ec, 2.7); sun.position.set(6, 20, 10); scene.add(sun);
 sun.castShadow=true; sun.shadow.mapSize.set(LOW_GPU?1024:2048,LOW_GPU?1024:2048);
 Object.assign(sun.shadow.camera,{left:-9,right:9,top:13,bottom:-13,near:2,far:50}); sun.shadow.camera.updateProjectionMatrix();
-sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.02; sun.shadow.radius=3;
+sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.02;
+// Ombres progressives (qualité 3) : nettes au contact du sol, de plus en plus floues quand l'objet qui fait l'ombre est loin du sol.
+// sun.shadow.radius sert d'interrupteur : 0 = ombre standard de Three.js (téléphones, et repli si la qualité baisse en jeu).
+if(!LOW_GPU){
+  const k='shadowmap_pars_fragment', c=THREE.ShaderChunk[k], soft='#elif defined( SHADOWMAP_TYPE_PCF_SOFT )', end='#elif defined( SHADOWMAP_TYPE_VSM )', fn='float getShadow( sampler2D shadowMap';
+  if([soft,end,fn].every(x=>c.split(x).length===2)) THREE.ShaderChunk[k]=c.replace(fn,`
+    float ombreProgressive( sampler2D m, vec2 uv, float z ){
+      const vec2 parMetre=vec2(1.0/18.0,1.0/26.0); // zone couverte par la carte d'ombre, en mètres (voir sun.shadow.camera)
+      float a=6.2832*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))), n=0.0, d=0.0;
+      for(int i=0;i<12;i++){ float t=a+float(i)*2.39996; float b=unpackRGBAToDepth(texture2D(m,uv+parMetre*0.1*sqrt((float(i)+0.5)/12.0)*vec2(cos(t),sin(t)))); if(b<z){ n+=1.0; d+=b; } }
+      if(n<0.5) return 1.0;
+      float flou=clamp((z-d/n)*48.0*0.042,0.014,0.1), l=0.0; // distance entre l'objet et le sol, en mètres, fois la taille apparente du projecteur
+      for(int i=0;i<24;i++){ float t=a+float(i)*2.39996; l+=texture2DCompare(m,uv+parMetre*flou*sqrt((float(i)+0.5)/24.0)*vec2(cos(t),sin(t)),z); }
+      return l/24.0; }
+    `+fn).replace(soft,soft+`
+      if( shadowRadius > 0.0 ) shadow = ombreProgressive( shadowMap, shadowCoord.xy, shadowCoord.z ); else {`).replace(end,'}\n'+end);
+}
 const fill = new THREE.DirectionalLight(0xdfeeff, 0.55); fill.position.set(-10, 9, 14); scene.add(fill);
 const rim = new THREE.DirectionalLight(0xff9fbe, 1.1); rim.position.set(-8, 6, -14); scene.add(rim);
 // éclairage d'ambiance par environnement (studio fourni par Three.js, aucun fichier à télécharger)
@@ -879,6 +895,7 @@ if(Q>=3){
 function draw(){ if(composer && Q>=3) composer.render(); else renderer.render(scene,camera); }
 function pixelRatio(){ const d=window.devicePixelRatio||1; return Q>=3?Math.min(d,1.5):Q===2?Math.min(d,LOW_GPU?2:1.5):Q===1?Math.min(d,1):Math.min(d,0.8); }
 function applyQuality(){
+  sun.shadow.radius=Q>=3?1:0;
   renderer.setPixelRatio(pixelRatio());
   const sz=Q>=2?(LOW_GPU?1024:2048):1024;
   if(sun.shadow.mapSize.x!==sz){ sun.shadow.mapSize.set(sz,sz); if(sun.shadow.map){ sun.shadow.map.dispose(); sun.shadow.map=null; } }
@@ -1647,9 +1664,14 @@ function makePlayer(team, idx, name, colors, human){
 /* ===================== ball & fx ===================== */
 const CROWD={uT:{value:0},uCheer:{value:0},uBall:{value:new V3()}}, FANS=[]; // public : suit la balle du regard, applaudit chaque point, se lève sur les points spectaculaires ; FANS = spectateurs aux couleurs d'une équipe
 const ball={p:new V3(0,1,0), v:new V3(), outside:false, netTouched:false, rolling:false, held:true};
-const ballMesh=new THREE.Mesh(new THREE.SphereGeometry(0.095,24,16),mat(0xd9ff3c,{emissive:0x3a4a00,emissiveIntensity:0.7,roughness:0.75})); ballMesh.castShadow=true;
+const ballMesh=new THREE.Mesh(new THREE.SphereGeometry(0.095,24,16),mat(0xd9ff3c,{emissive:0x3a4a00,emissiveIntensity:0.7,roughness:0.75})); // pas d'ombre portée par le projecteur : décalée, elle ferait croire que la balle est ailleurs (voir ballShadow)
 scene.add(ballMesh);
-const ballShadow=new THREE.Mesh(new THREE.CircleGeometry(0.13,20),basic(0x000000,{transparent:true,opacity:0.32,depthWrite:false}));
+// Ombre de la balle : petite et nette près du sol, large et pâle en hauteur. Le point central reste net pour toujours situer la balle.
+const ballShadow=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{uH:{value:0},uR:{value:0.13}},
+  vertexShader:'varying vec2 vP; uniform float uR; void main(){ vP=position.xy*uR; gl_Position=projectionMatrix*modelViewMatrix*vec4(vP,0.0,1.0); }',
+  fragmentShader:`varying vec2 vP; uniform float uR,uH; void main(){ float d=length(vP), net=clamp(uH/2.5,0.0,1.0);
+    float halo=(1.0-smoothstep(uR*mix(0.75,0.0,net),uR,d))*mix(0.5,0.36,net), point=(1.0-smoothstep(0.07,0.1,d))*0.42;
+    gl_FragColor=vec4(0.0,0.0,0.0,1.0-(1.0-halo)*(1.0-point)); }`}));
 // repère vertical balle → sol, pour lire la hauteur de la balle
 const dropGeo=new THREE.BufferGeometry(); dropGeo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(6),3));
 const dropLine=new THREE.Line(dropGeo,new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:0.35})); dropLine.frustumCulled=false; scene.add(dropLine);
@@ -2893,7 +2915,7 @@ function updateVisuals(dt){
   tClock+=dt;
   ballMesh.position.copy(ball.p); ballMesh.rotation.x+=dt*8; ballMesh.rotation.y+=dt*5;
   ballShadow.position.set(ball.p.x,0.014,ball.p.z);
-  const sc=clamp(1.2-ball.p.y*0.12,0.5,1.2); ballShadow.scale.set(sc,sc,sc);
+  { const h=Math.max(0,ball.p.y-0.1), u=ballShadow.material.uniforms; u.uH.value=h; u.uR.value=0.13+0.34*(1-Math.exp(-h/2.2)); }
   { const a=dropGeo.attributes.position.array; a[0]=a[3]=ball.p.x; a[2]=a[5]=ball.p.z; a[1]=ball.p.y; a[4]=0.02; dropGeo.attributes.position.needsUpdate=true;
     dropLine.visible=!ball.held && !ball.outside && ball.p.y>0.3 && !state.demo; }
   ballShadow.visible=!ball.outside || Math.abs(ball.p.x)<12;
