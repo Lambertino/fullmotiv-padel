@@ -990,7 +990,7 @@ let surface=0, courtMat=null;
 function setSurface(i){ surface=i; if(courtMat) courtMat.color.setHex(SURFACES[i]); wearReset(); }
 // Sable et traces de jeu : une petite image de données posée sur tout le terrain, lue par la matière du sol.
 // Rouge = sable (réparti au hasard, plus dense le long des vitres et dans les coins) ; vert = gazon tassé par les rebonds et les glissades.
-const WEAR={c:document.createElement('canvas'),base:document.createElement('canvas'),dirty:false,t:0,u:{uWear:{value:null},uSand:{value:new THREE.Color()}}};
+const WEAR={c:document.createElement('canvas'),base:document.createElement('canvas'),dirty:false,t:0,u:{uWear:{value:null},uSand:{value:new THREE.Color()},uSize:{value:new THREE.Vector2(10,20)}}};
 const SANDS=[0x8f8156,0x8c8570,0x8f8068,0xb06a3e]; // teinte du sable par terrain (orangée sur la terre battue)
 { WEAR.c.width=WEAR.base.width=LITE?256:512; WEAR.c.height=WEAR.base.height=LITE?512:1024;
   WEAR.g=WEAR.c.getContext('2d',{willReadFrequently:true});
@@ -1008,7 +1008,7 @@ function wearReset(){ // terrain neuf : nouvelle répartition du sable, aucune t
   g.putImageData(im,0,0);
   const b=WEAR.base.getContext('2d'); b.imageSmoothingQuality='high'; b.drawImage(c,0,0,WEAR.base.width,WEAR.base.height);
   WEAR.g.globalAlpha=1; WEAR.g.globalCompositeOperation='source-over'; WEAR.g.drawImage(WEAR.base,0,0);
-  WEAR.u.uSand.value.setHex(SANDS[surface]); WEAR.u.uWear.value.needsUpdate=true; WEAR.dirty=false;
+  WEAR.u.uSand.value.setHex(SANDS[surface]); WEAR.u.uSize.value.set(2*CW,20); WEAR.u.uWear.value.needsUpdate=true; WEAR.dirty=false;
 }
 function wearFade(){ WEAR.g.globalAlpha=0.09; WEAR.g.drawImage(WEAR.base,0,0); WEAR.g.globalAlpha=1; WEAR.dirty=true; } // à chaque point, les traces anciennes s'estompent : le sol ne sature jamais
 function wearDraw(fn){ const g=WEAR.g; g.save(); g.setTransform(WEAR.c.width/(2*CW),0,0,WEAR.c.height/20,WEAR.c.width/2,WEAR.c.height/2); fn(g); g.restore(); WEAR.dirty=true; } // repère du terrain, en mètres
@@ -1035,10 +1035,17 @@ function wearFlush(dt){ WEAR.t+=dt; if(WEAR.dirty && WEAR.t>0.12){ WEAR.t=0; WEA
 function wearMat(m){
   m.onBeforeCompile=sh=>{ Object.assign(sh.uniforms,WEAR.u);
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vWear;').replace('#include <uv_vertex>','#include <uv_vertex>\nvWear=uv;');
-    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vWear; uniform sampler2D uWear; uniform vec3 uSand;')
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vWear; uniform sampler2D uWear; uniform vec3 uSand; uniform vec2 uSize; vec2 wearV; float hautSol(vec2 p){ vec2 q=texture2D(uWear,p).rg; return q.r*0.02-q.g*0.014; }')
       .replace('#include <map_fragment>',`#include <map_fragment>
-      { vec2 w=texture2D(uWear,vWear).rg; float creux=1.35-0.8*smoothstep(0.64,1.0,sampledDiffuseColor.r); // le sable se loge entre les fibres
-        diffuseColor.rgb*=1.0-0.34*w.g; diffuseColor.rgb=mix(diffuseColor.rgb,uSand,clamp(w.r*creux,0.0,1.0)*0.34); }`); };
+      { vec2 w=wearV=texture2D(uWear,vWear).rg; float creux=1.35-0.8*smoothstep(0.64,1.0,sampledDiffuseColor.r); // le sable se loge entre les fibres
+        diffuseColor.rgb*=1.0-0.34*w.g; diffuseColor.rgb=mix(diffuseColor.rgb,uSand,clamp(w.r*creux,0.0,1.0)*0.34); }`)
+      // sable mat, gazon légèrement satiné, plus encore là où il est tassé
+      .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=clamp(mix(0.74,1.0,smoothstep(0.0,0.5,wearV.r))-0.2*wearV.g,0.5,1.0);')
+      // relief : amas de sable et creux des traces (hauteur en mètres) ; quatre lectures de plus par pixel, réservées aux ordinateurs
+      .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>'+(LITE?'':`
+      { vec2 e=2.0/vec2(textureSize(uWear,0)), m=2.0*e*uSize;
+        vec2 d=vec2(hautSol(vWear+vec2(e.x,0.0))-hautSol(vWear-vec2(e.x,0.0)), hautSol(vWear+vec2(0.0,e.y))-hautSol(vWear-vec2(0.0,e.y)))/m;
+        normal=normalize(normal-(viewMatrix*vec4(d.x,0.0,-d.y,0.0)).xyz); }`)); };
   return m;
 }
 function randomSurface(){ let i; do{ i=Math.random()*SURFACES.length|0; } while(i===surface); setSurface(i); }
