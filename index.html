@@ -892,7 +892,48 @@ if(Q>=3){
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(1,1),0.22,0.5,1.0));
   composer.addPass(new OutputPass());
 }
-function draw(){ if(composer && Q>=3) composer.render(); else renderer.render(scene,camera); }
+function draw(){
+  const post=flouPret();
+  if(post) camera.layers.set(0); // les repères de visée (calque 1) sont dessinés après le flou, pour rester nets
+  if(composer && Q>=3) composer.render(); else renderer.render(scene,camera);
+  if(post) flouDraw();
+}
+// ===== Flou d'image, seulement pendant le smash chargé : aucun coût le reste du temps =====
+// uRush : au départ du coup, les bords de l'image filent vers la balle, le centre reste net. uAim : pendant la visée, tout ce qui est hors de la cage (le public) est flou.
+const FLOU={rush:0,tex:null,scene:new THREE.Scene(),cam:new THREE.OrthographicCamera(-1,1,1,-1,0,1),size:new THREE.Vector2(),
+  u:{tI:{value:null},uRush:{value:0},uAim:{value:0},uC:{value:new THREE.Vector2()},uAsp:{value:1},uCam:{value:new THREE.Vector3()},uD0:{value:new THREE.Vector3()},uDx:{value:new THREE.Vector3()},uDy:{value:new THREE.Vector3()}}};
+{ const m=new THREE.ShaderMaterial({uniforms:FLOU.u,depthTest:false,depthWrite:false,toneMapped:false,
+    vertexShader:'varying vec2 vU; void main(){ vU=position.xy*0.5+0.5; gl_Position=vec4(position.xy,0.0,1.0); }',
+    fragmentShader:`varying vec2 vU; uniform sampler2D tI; uniform float uRush,uAim,uAsp; uniform vec2 uC; uniform vec3 uCam,uD0,uDx,uDy;
+      // 0 : on voit l'intérieur de la cage (sol, joueurs, balle), 1 : on voit la salle
+      float salle(vec2 uv){ vec3 d=uD0+uDx*uv.x+uDy*uv.y; d.xz+=vec2(1e-5); vec2 a=(vec2(-5.2,-10.2)-uCam.xz)/d.xz, b=(vec2(5.2,10.2)-uCam.xz)/d.xz;
+        float t0=max(max(min(a.x,b.x),min(a.y,b.y)),0.0), t1=min(max(a.x,b.x),max(a.y,b.y));
+        if(t1<t0 || uCam.y+d.y*t0<0.0) return 1.0;
+        return smoothstep(2.0,3.4,uCam.y+d.y*t1); }
+      void main(){ vec3 c=texture2D(tI,vU).rgb; float g=6.2832*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
+        if(uAim>0.001){ float f=salle(vU)*uAim; if(f>0.01){ vec3 s=c*0.15; float n=0.15;
+          for(int i=0;i<18;i++){ float t=g+float(i)*2.39996; vec2 q=vU+0.0095*f*sqrt((float(i)+0.5)/18.0)*vec2(cos(t)/uAsp,sin(t)); float w=0.02+salle(q); s+=texture2D(tI,q).rgb*w; n+=w; } c=s/n; } }
+        if(uRush>0.001){ vec2 d=uC-vU; float l=length(d*vec2(uAsp,1.0)), k=uRush*smoothstep(0.24,0.85,l); if(k>0.01){ vec3 s=c; float n=1.0;
+          for(int i=1;i<12;i++){ float t=(float(i)+g/6.2832-0.5)/12.0, w=1.0-0.6*t; s+=texture2D(tI,vU+d*t*0.17*k).rgb*w; n+=w; } c=s/n; } }
+        gl_FragColor=vec4(c,1.0); }`});
+  const q=new THREE.Mesh(new THREE.PlaneGeometry(2,2),m); q.frustumCulled=false; FLOU.scene.add(q); }
+function flouPret(){
+  const e=camAim.on?camAim.k*camAim.k*(3-2*camAim.k):0;
+  FLOU.u.uAim.value=Q>=2?e:0; FLOU.u.uRush.value=Q>=1?FLOU.rush*FLOU.rush:0;
+  return FLOU.u.uAim.value>0.001 || FLOU.u.uRush.value>0.001;
+}
+function flouDraw(){
+  const u=FLOU.u, z=renderer.getDrawingBufferSize(FLOU.size), w=Math.floor(z.x), h=Math.floor(z.y);
+  if(!FLOU.tex || FLOU.tex.image.width!==w || FLOU.tex.image.height!==h){ if(FLOU.tex) FLOU.tex.dispose(); FLOU.tex=new THREE.FramebufferTexture(w,h); FLOU.tex.minFilter=FLOU.tex.magFilter=THREE.LinearFilter; u.tI.value=FLOU.tex; }
+  renderer.copyFramebufferToTexture(FLOU.tex);
+  u.uAsp.value=w/h; u.uCam.value.copy(camera.position);
+  _v.copy(ball.p).project(camera); u.uC.value.set(clamp(_v.x*0.5+0.5,0.25,0.75),clamp(_v.y*0.5+0.5,0.3,0.75));
+  const d0=u.uD0.value.set(-1,-1,1).unproject(camera), dx=u.uDx.value.set(1,-1,1).unproject(camera), dy=u.uDy.value.set(-1,1,1).unproject(camera); dx.sub(d0); dy.sub(d0); d0.sub(camera.position);
+  const bg=scene.background; renderer.autoClear=false;
+  renderer.render(FLOU.scene,FLOU.cam);
+  if(state.aim){ if(Q>=3) renderer.clearDepth(); scene.background=null; camera.layers.set(1); renderer.render(scene,camera); scene.background=bg; }
+  renderer.autoClear=true; camera.layers.set(0); camera.layers.enable(1);
+}
 function pixelRatio(){ const d=window.devicePixelRatio||1; return Q>=3?Math.min(d,1.5):Q===2?Math.min(d,LOW_GPU?2:1.5):Q===1?Math.min(d,1):Math.min(d,0.8); }
 function applyQuality(){
   sun.shadow.radius=Q>=3?1:0;
@@ -1721,7 +1762,7 @@ const TRAIL=22, trailPos=new Float32Array(TRAIL*3);
 const trailGeo=new THREE.BufferGeometry(); trailGeo.setAttribute('position',new THREE.BufferAttribute(trailPos,3));
 const trailMat=new THREE.LineBasicMaterial({color:0xeaff8a,transparent:true,opacity:0.55});
 const trail=new THREE.Line(trailGeo,trailMat); trail.frustumCulled=false; scene.add(trail);
-function resetTrail(){ for(let i=0;i<TRAIL;i++){ trailPos[i*3]=ball.p.x; trailPos[i*3+1]=ball.p.y; trailPos[i*3+2]=ball.p.z; } trailGeo.attributes.position.needsUpdate=true; }
+function resetTrail(){ for(let i=0;i<TRAIL;i++){ trailPos[i*3]=ball.p.x; trailPos[i*3+1]=ball.p.y; trailPos[i*3+2]=ball.p.z; } trailGeo.attributes.position.needsUpdate=true; FILE.hist.length=0; }
 
 const landMark=new THREE.Mesh(new THREE.RingGeometry(0.22,0.3,24),basic(0x9fe3d2,{transparent:true,opacity:0.8,depthWrite:false,side:THREE.DoubleSide}));
 landMark.rotation.x=-Math.PI/2; landMark.position.y=0.015; scene.add(landMark);
@@ -2298,6 +2339,7 @@ function doHit(pl,type,q,trick,forceCV,pw){
   if(state.perfect){ ripple(pl.pos.x,0.03,pl.pos.z,'floor',0xd9ff3c); callout('parfait',pl.pos,'mini'); feel(0.06,0); } // discret : au sol, sous le joueur
   else if(eff==='smash' && pl.human) feel(0.05,0.35);
   if(state.perfect || pw>=0.5) fxHit(pw);
+  pl.arcK=Math.max(pl.arcK,pw||0);
   if(pw>=0.5){ auraBlast(pl,pw); if(pl.human) feel(0.03+0.05*pw,0.15+0.45*pw); }
   if(pw>=0.5 && pl===ME && !state.demo) powerOk(true);
   if(pl===ME && !state.demo){ state.myHits=(state.myHits||0)+1; if(state.myHits===3) tip('charge'); }
@@ -2361,9 +2403,9 @@ function humanHit(pl,type,q){
 const aimEl=document.getElementById('aim');
 const OUT_COL={por3:0xff9fbe,por4:0x9fe3d2,in:0xffffff,fault:0xff5a5a}, OUT_TXT={por3:'POR 3 possible',por4:'POR 4 possible',in:'SMASH',fault:'FAUTE'};
 const aimReticle=new THREE.Mesh(new THREE.RingGeometry(0.32,0.44,6),basic(0xff6f9c,{transparent:true,opacity:0.95,depthWrite:false,side:THREE.DoubleSide}));
-aimReticle.rotation.x=-Math.PI/2; aimReticle.visible=false; scene.add(aimReticle);
+aimReticle.rotation.x=-Math.PI/2; aimReticle.visible=false; aimReticle.layers.set(1); scene.add(aimReticle);
 const aimLand=new THREE.Mesh(new THREE.RingGeometry(0.22,0.3,24),basic(0xffffff,{transparent:true,opacity:0.95,depthWrite:false,side:THREE.DoubleSide}));
-aimLand.rotation.x=-Math.PI/2; aimLand.visible=false; scene.add(aimLand);
+aimLand.rotation.x=-Math.PI/2; aimLand.visible=false; aimLand.layers.set(1); scene.add(aimLand);
 let aimTube=null; const aimTubeMat=basic(0xffffff,{transparent:true,opacity:0.9,depthWrite:false});
 // Trajectoire pour une zone visée : plus de puissance = balle plus rapide et rebond plus haut (sortie possible par le côté ou le fond)
 function aimShot(p0,team,tx,tz,pw){
@@ -2399,7 +2441,7 @@ function enterAim(pl,q,pw){
 function aimRefresh(){
   const A=state.aim; A.shot=aimShot(A.p0,A.pl.team,A.tx,A.tz,A.pw); A.dirty=false; A.since=0;
   if(aimTube){ scene.remove(aimTube); aimTube.geometry.dispose(); aimTube=null; }
-  const pts=A.shot.path.pts; if(pts && pts.length>2){ aimTube=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),Math.max(8,pts.length*2),0.045,5,false),aimTubeMat); scene.add(aimTube); }
+  const pts=A.shot.path.pts; if(pts && pts.length>2){ aimTube=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),Math.max(8,pts.length*2),0.045,5,false),aimTubeMat); aimTube.layers.set(1); scene.add(aimTube); }
   const col=OUT_COL[A.shot.kind]; aimTubeMat.color.setHex(col); aimLand.material.color.setHex(col);
   const L=A.shot.path.land; aimLand.visible=!!L; if(L) aimLand.position.set(L.x,0.035,L.z);
 }
@@ -2408,7 +2450,7 @@ function aimClear(){
   aimReticle.visible=aimLand.visible=false; aimEl.hidden=true; document.body.classList.remove('aiming');
   document.querySelectorAll('.aim-tag').forEach(e=>e.remove());
 }
-function aimCancel(){ if(!state.aim) return; state.aim=null; aimClear(); camAimOff(true); }
+function aimCancel(){ if(!state.aim) return; state.aim=null; FLOU.rush=0; aimClear(); camAimOff(true); }
 function fireAim(){
   const A=state.aim; if(!A) return;
   state.aim=null; aimClear(); camAimOff();
@@ -2418,6 +2460,7 @@ function fireAim(){
   track('charged_smash',{kind:s.kind,power:Math.round(A.pw*100)});
   state.perfect=!!A.perfect;
   doHit(A.pl,'smash',A.q,{v:s.v,kick:s.kick,ok:s.kind==='por3'||s.kind==='por4',kind:s.kind==='por3'||s.kind==='por4'?s.kind:'zone'},false,A.pw); state.perfect=false;
+  if(!REDUCED_MOTION.matches) FLOU.rush=1;
 }
 function updateAim(dt){
   const A=state.aim; A.pl.hold=true; animatePlayer(A.pl,dt,0); A.pl.hold=false; // bras armé pendant qu'on choisit la zone
@@ -2833,7 +2876,7 @@ const reachLift=y=>Math.acos(clamp((1.42-y)/0.85,-0.75,0.92)); // hauteur de bal
 function swingAnim(pl,type){
   const near=type==='volley' && !R.isServe && R.bounces===0 && Math.abs(pl.pos.z)<4.6; // volée au filet : geste court
   if(type!=='lob' && ball.p.y>1.9) type='smash'; // balle haute : geste au-dessus de la tête
-  pl.swingType=type; pl.swingD=near?0.34:0.48; pl.swing=pl.swingD-0.03; pl.compact=near; if(!(pl.prep>0.3) || Math.abs(ball.p.x-pl.pos.x)>0.35) pl.fore=foreSide(pl,ball.p.x);
+  pl.arcK=type==='smash'?0.8:0.3; pl.swingType=type; pl.swingD=near?0.34:0.48; pl.swing=pl.swingD-0.03; pl.compact=near; if(!(pl.prep>0.3) || Math.abs(ball.p.x-pl.pos.x)>0.35) pl.fore=foreSide(pl,ball.p.x);
   pl.liftY=clamp(ball.p.y,0.35,2.1); pl.from=(pl.pose||POSE.ready).slice(); pl.prep=0;
 }
 const foreSide=(pl,x)=>(x-pl.pos.x)*teamDir(pl.team)*(pl.faceBack>0?-1:1)>-0.12; // coup droit si la balle arrive du côté de la raquette
@@ -2916,6 +2959,7 @@ function animatePlayer(pl,dt,spd){
   if(P.skirt) P.skirt.rotation.set(-0.05*run-cr*0.15,0,sn*0.06*run);
   if(pl.rage) rageAnim(pl,dt);
   P.g.rotation.y=pl.yaw; P.g.position.copy(pl.pos); P.g.position.y=Math.max(len-0.872,-0.2)+hop+pose[13]+Math.abs(cs)*0.03*run; // la jambe la plus tendue touche le sol
+  arcSample(pl,dt);
   // ombres de contact : une large sous le corps, une nette sous chaque pied, qui s'efface quand il se lève
   contact(P.slot,pl.pos.x,pl.pos.z,0.08,0.05,0.6,0.42,pl.yaw);
   for(let i=0;i<2;i++){ const f=P.legs[i].foot; f.updateWorldMatrix(true,false); footV.set(0,-0.05,0.05).applyMatrix4(f.matrixWorld);
@@ -2967,6 +3011,7 @@ function updateVisuals(dt){
   trailGeo.attributes.position.needsUpdate=true;
   trail.visible=!ball.held && state.mode!=='toss';
   { const k=clamp((ball.v.length()-12)/12,0,1); trailMat.color.setRGB(0.92+0.08*k,1-0.56*k,0.54+0.07*k); trailMat.opacity=0.45+0.4*k; } // traînée plus vive avec la puissance
+  fileStep(dt);
   if(state.crowd>0) state.crowd-=dt; if(state.clap>0) state.clap-=dt;
   beamStep(dt);
   if(!REDUCED_MOTION.matches){ CROWD.uT.value=tClock%600; CROWD.uCheer.value+=((state.crowd>0?1:state.clap>0?0.5:0)-CROWD.uCheer.value)*Math.min(1,dt*7); CROWD.uBall.value.lerp(ball.p,Math.min(1,dt*6)); }
@@ -3086,6 +3131,54 @@ function beamStep(dt){
   u.uTeam.value.setHex(KITS[KIT[BEAM.w]].shirt[0]).lerp(_white,0.15);
 }
 const _white=new THREE.Color(0xffffff);
+camera.layers.enable(1);
+// ===== Flou de mouvement : balle filante et arcs de raquette, réunis dans un seul maillage (un ordre de dessin) =====
+// La vraie balle reste nette : le voile part de son centre et s'étire derrière elle, d'autant plus qu'elle va vite. Durées en secondes : même effet à 30 ou 120 images/s.
+const FILE={B:0.11, A:0.15, nb:12, na:40, hist:[], dirty:true}; // B et A : durée du voile de la balle et de la raquette ; nb et na : tronçons
+{ const nv=(FILE.nb+1+4*(FILE.na+1))*2, I=[]; FILE.p=new Float32Array(nv*3); FILE.c=new Float32Array(nv*4); FILE.e=new Float32Array(nv*2); let n=0;
+  for(let k=0;k<5;k++){ const m=k?FILE.na:FILE.nb; for(let i=0;i<=m;i++){ const v=(n+i*2)*2; FILE.e.set(k?[0,1,1,1]:[-1,0,1,0],v); if(i<m){ const a=n+i*2; I.push(a,a+1,a+2,a+2,a+1,a+3); } } n+=(m+1)*2; }
+  const g=FILE.g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(FILE.p,3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('aC',new THREE.BufferAttribute(FILE.c,4).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('aE',new THREE.BufferAttribute(FILE.e,2)); g.setIndex(I);
+  const m=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,
+    vertexShader:'attribute vec4 aC; attribute vec2 aE; varying vec4 vC; varying vec2 vE; void main(){ vC=aC; vE=aE; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader:`varying vec4 vC; varying vec2 vE; void main(){ float e=clamp(vE.x,-1.0,1.0), a=vE.y>0.5?max(e,0.0)*(1.0-smoothstep(0.9,1.0,e)):1.0-e*e; gl_FragColor=vec4(vC.rgb,clamp(vC.a*a,0.0,1.0)); // bornes : sur les bords lissés, e peut sortir de l'intervalle
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`});
+  FILE.m=new THREE.Mesh(g,m); FILE.m.frustumCulled=false; FILE.m.renderOrder=1; scene.add(FILE.m); }
+const _f0=new V3(), _f1=new V3(), _f2=new V3(), _f3=new V3(), SMASHC=new THREE.Color(0xffb27a);
+function arcSample(pl,dt){ // position de la raquette (milieu du tamis et bout) à chaque image du geste
+  const A=pl.arc||(pl.arc=[]); while(A.length && tClock-A[A.length-1].t>FILE.A) A.pop();
+  if(!(dt>0) || !(pl.swing>0 || pl.prep>0)) return;
+  const h=pl.parts.armR.hand; h.updateWorldMatrix(true,false);
+  const o=A.length>=16?A.pop():{a:new V3(),b:new V3(),s:new V3()}; o.t=tClock+dt; o.on=pl.swing>0; o.a.set(0,-0.2,0).applyMatrix4(h.matrixWorld); o.b.set(0,-0.458,0).applyMatrix4(h.matrixWorld); o.s.setFromMatrixPosition(pl.parts.armR.sh.matrixWorld); A.unshift(o);
+}
+const cat=(a,b,c,d,t)=>0.5*(2*b+(c-a)*t+(2*a-5*b+4*c-d)*t*t+(3*b-a-3*c+d)*t*t*t);
+function fileStep(dt){
+  const P=FILE.p, C=FILE.c, H=FILE.hist, soft=REDUCED_MOTION.matches?0.45:1; C.fill(0);
+  // balle
+  while(H.length && tClock-H[H.length-1].t>0.3) H.pop();
+  if(ball.held || state.mode==='toss') H.length=0;
+  else if(dt>0) H.unshift({t:tClock,x:ball.p.x,y:ball.p.y,z:ball.p.z});
+  const k=clamp((ball.v.length()-9)/13,0,1), L=FILE.B*(0.6+0.4*k)*(soft<1?0.6:1); let any=false;
+  if(k>0 && H.length>1){ any=true; let j=0;
+    for(let i=0;i<=FILE.nb;i++){ const u=i/FILE.nb, t=H[0].t-u*L; while(j<H.length-2 && H[j+1].t>t) j++;
+      const a=H[j], b=H[j+1], w=clamp((a.t-t)/Math.max(1e-4,a.t-b.t),0,1); _f0.set(a.x+(b.x-a.x)*w,a.y+(b.y-a.y)*w,a.z+(b.z-a.z)*w);
+      _f1.set(a.x-b.x,a.y-b.y,a.z-b.z); _f2.copy(camera.position).sub(_f0); _f1.cross(_f2).normalize().multiplyScalar(0.098*(1-0.6*u));
+      const v=i*2; P.set([_f0.x-_f1.x,_f0.y-_f1.y,_f0.z-_f1.z,_f0.x+_f1.x,_f0.y+_f1.y,_f0.z+_f1.z],v*3);
+      const al=0.95*Math.sqrt(k)*soft*Math.pow(1-u,1.1), q=trailMat.color, cr=0.72+(q.r-0.72)*u, cg=1+(q.g-1)*u, cb=0.1+(q.b-0.1)*u; C.set([cr,cg,cb,al,cr,cg,cb,al],v*4); /* couleur de la balle, puis celle du trait */ } }
+  // raquettes
+  for(let n=0;n<ALL.length;n++){ const pl=ALL[n], A=pl.arc; if(!A || A.length<2 || !pl.parts.g.visible) continue;
+    let v=(FILE.nb+1+n*(FILE.na+1))*2, left=FILE.na+1, lx=0, ly=0, lz=0; const pw=pl.arcK||0.5, cr=1+(SMASHC.r-1)*pw, cg=1+(SMASHC.g-1)*pw, cb=1+(SMASHC.b-1)*pw;
+    const seg=(i,w)=>{ const s0=A[Math.max(0,i-1)], s1=A[i], s2=A[i+1], s3=A[Math.min(A.length-1,i+2)];
+      for(const c of ['x','y','z']){ _f0[c]=cat(s0.a[c],s1.a[c],s2.a[c],s3.a[c],w); _f1[c]=cat(s0.b[c],s1.b[c],s2.b[c],s3.b[c],w); }
+      for(const [f,k] of [[_f0,'a'],[_f1,'b']]){ _f2.lerpVectors(s1.s,s2.s,w); const d=s1[k].distanceTo(s1.s)*(1-w)+s2[k].distanceTo(s2.s)*w; f.sub(_f2); const l=f.length(); if(l>0.05) f.multiplyScalar(d/l); f.add(_f2); } // la raquette tourne autour de l'épaule : l'arc reste rond même avec peu d'images
+      const vit=s1.b.distanceTo(s2.b)/Math.max(1e-3,s1.t-s2.t), age=(tClock-(s1.t+(s2.t-s1.t)*w))/FILE.A;
+      const al=s1.on?(0.42+0.48*pw)*soft*clamp((vit-7)/16,0,1)*Math.pow(clamp(1-age,0,1),1.2):0; if(al>0) any=true;
+      P.set([_f0.x,_f0.y,_f0.z,_f1.x,_f1.y,_f1.z],v*3); C.set([cr,cg,cb,al,cr,cg,cb,al],v*4); v+=2; left--; lx=_f1.x; ly=_f1.y; lz=_f1.z; };
+    for(let i=0;i<A.length-1 && left>4;i++) for(let q=0;q<4;q++) seg(i,q/4);
+    while(left-->0){ P.set([lx,ly,lz,lx,ly,lz],v*3); v+=2; } }
+  FILE.m.visible=any; if(any){ FILE.g.attributes.position.needsUpdate=true; FILE.g.attributes.aC.needsUpdate=true; }
+}
 function fitCamera(){
   const w=stage.clientWidth||innerWidth, h=stage.clientHeight||innerHeight;
   renderer.setSize(w,h,false);
@@ -3473,7 +3566,7 @@ function frame(now){
   if(!state.paused && state.mode!=='idle') update(dt);
   else if(state.mode==='idle') updateVisuals(dt);
   if(state.paused && !(state.trauma>0) && !camAim.on){ if(hud.pausedDrawn) return; hud.pausedDrawn=true; } else hud.pausedDrawn=false; // en pause : une dernière image, puis plus de rendu
-  camAimStep(Math.min(0.05,ms/1000));
+  camAimStep(Math.min(0.05,ms/1000)); if(FLOU.rush>0) FLOU.rush=Math.max(0,FLOU.rush-Math.min(0.05,ms/1000)/0.38);
   let ox=0, oy=0;
   if(state.trauma>0){ // bruit continu (somme de sinus) plutôt que des sauts aléatoires : secousse franche mais lisible
     state.trauma=Math.max(0,state.trauma-dt*1.6); const a=state.trauma*state.trauma*0.35, t=now/1000;
@@ -3499,6 +3592,7 @@ async function boot(){
   if(/[?&]debug\b/.test(location.search)) window.__fm={state,S,R,ball,ALL,players,update,get ME(){return ME;}};
   applyQuality(); applyRoles(); updateInstallBtn();
   setupPoint(false);
+  renderer.compile(FLOU.scene,FLOU.cam); // prêt avant le premier smash chargé : pas d'à-coup
   requestAnimationFrame(frame);
   // premier affichage du terrain : on retire l'écran de chargement et on mesure le temps de chargement réel
   requestAnimationFrame(()=>requestAnimationFrame(()=>{ if(window.__loaderDone){ window.__loaderDone(); track('game_ready',{ms:Math.round(performance.now()),quality:Q,display_mode:displayMode()}); } }));
