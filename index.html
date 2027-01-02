@@ -1046,10 +1046,51 @@ function wearSlide(pl,dt,dvx,dvz,spd){ // glissade au freinage ou au changement 
   if(brake){ // un seul pied glisse, sur 50 cm au plus, trace qui s'amincit
     const q=1-(pl.slideD||0)/0.5; if(q<=0) return; if(!pl.slideD) pl.slideK=(Math.random()<0.5?-1:1)*0.13; pl.slideD=(pl.slideD||0)+L;
     const x=pl.pos.x-uz*pl.slideK, z=pl.pos.z+ux*pl.slideK;
+    if((pl.fxD=(pl.fxD||0)-L)<=0){ pl.fxD=0.12; fxSand(x,z,ux,uz,0.12+0.2*q,2.5,1); } // une petite bouffée tous les 12 cm de glissade
     wearDraw(g=>{ g.lineCap='round'; for(const [op,col,w] of [['multiply','rgba(80,255,255,.4)',0.11],['lighter','rgba(0,255,0,.2)',0.08]]){ g.globalCompositeOperation=op; g.strokeStyle=col; g.lineWidth=w*(0.4+0.6*q); g.beginPath(); g.moveTo(x-ux*L,z-uz*L); g.lineTo(x,z); g.stroke(); } }); return; }
   pl.stepD=(pl.stepD||0)+L;
   if(pl.stepD>0.75){ pl.stepD=0; const k=(pl.stepS=-(pl.stepS||1))*0.11;
     wearDraw(g=>{ g.globalCompositeOperation='lighter'; g.fillStyle='rgba(0,255,0,.16)'; g.beginPath(); g.ellipse(pl.pos.x-uz*k,pl.pos.z+ux*k,0.14,0.055,Math.atan2(uz,ux),0,7); g.fill(); }); }
+}
+// ===== Particules : sable soulevé (rebonds, glissades) et étincelles de frappe. Un seul ordre de dessin, réserve fixe réutilisée en boucle.
+// Le mouvement est calculé par la carte graphique ; le processeur n'écrit que les particules qui naissent.
+const FX={n:LITE?96:240,i:0,lo:1e9,hi:-1,u:{uT:{value:0},uPx:{value:400}}};
+{ const g=new THREE.BufferGeometry(), at=(k,n)=>{ const a=new THREE.BufferAttribute(new Float32Array(FX.n*n),n); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k,a); return a; };
+  FX.p=at('position',3); FX.v=at('vel',3); FX.c=at('tint',4); FX.k=at('kin',4); FX.k.array.fill(-99); // kin : naissance, durée, taille (m), gravité
+  const m=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:FX.u,
+    vertexShader:`attribute vec3 vel; attribute vec4 tint,kin; uniform float uT,uPx; varying vec4 vC; void main(){
+      float t=uT-kin.x, u=t/kin.y; if(t<0.0 || u>=1.0){ gl_Position=vec4(2.0,2.0,2.0,1.0); gl_PointSize=0.0; return; }
+      vec3 p=position+vel*(1.0-exp(-3.0*t))/3.0; p.y=max(0.02,p.y-0.5*kin.w*t*t);
+      vC=vec4(tint.rgb,tint.a*(1.0-u)*(1.0-u*u)); vec4 mv=viewMatrix*vec4(p,1.0); gl_Position=projectionMatrix*mv;
+      gl_PointSize=max(1.5,kin.z*(kin.w<1.0?1.0+1.6*u:1.0)*uPx*projectionMatrix[1][1]/-mv.z); }`,
+    fragmentShader:`varying vec4 vC; void main(){ float d=length(gl_PointCoord-0.5)*2.0; gl_FragColor=vec4(vC.rgb,vC.a*(1.0-smoothstep(0.35,1.0,d)));
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`});
+  FX.mesh=new THREE.Points(g,m); FX.mesh.frustumCulled=false; FX.mesh.renderOrder=2; scene.add(FX.mesh); }
+const _fc=new THREE.Color();
+function fxAdd(x,y,z,vx,vy,vz,life,size,grav,alpha,bright=1){ // couleur : _fc
+  const i=FX.i; FX.i=(i+1)%FX.n; FX.lo=Math.min(FX.lo,i); FX.hi=Math.max(FX.hi,i);
+  FX.p.setXYZ(i,x,y,z); FX.v.setXYZ(i,vx,vy,vz); FX.c.setXYZW(i,_fc.r*bright,_fc.g*bright,_fc.b*bright,alpha); FX.k.setXYZW(i,FX.u.uT.value,life,size,grav);
+}
+function fxCount(n){ n*=(LITE?0.5:1)*(REDUCED_MOTION.matches?0.3:1); return Math.floor(n+Math.random()); }
+function fxSand(x,z,ux,uz,f,n,puff){ // grains projetés dans le sens (ux,uz) et petit nuage bas ; f : force de 0 à 1
+  if(Math.abs(x)>CW || Math.abs(z)>10) return; // pas de sable hors du terrain
+  _fc.setHex(SANDS[surface]);
+  for(let i=fxCount(n);i>0;i--){ const k=(0.9+3.2*f)*rand(0.3,1), a=rand(-0.75,0.75), c=Math.cos(a), q=Math.sin(a);
+    fxAdd(x,0.03,z,(ux*c-uz*q)*k,rand(0.6,1.3)*(1.3+2*f),(uz*c+ux*q)*k,rand(0.32,0.5),rand(0.05,0.09),8,1,rand(1.5,2.3)); }
+  if(!REDUCED_MOTION.matches) for(let i=0;i<puff;i++) fxAdd(x+rand(-0.06,0.06),0.06,z+rand(-0.06,0.06),ux*(0.4+f)*rand(0.4,1),rand(0.1,0.35),uz*(0.4+f)*rand(0.4,1),rand(0.38,0.5),0.26+0.2*f,0.3,0.24+0.2*f,1.5);
+}
+function fxHit(pw){ // éclat de frappe : réservé aux coups parfaits ou puissants ; orangé, jamais la couleur de la balle
+  const p=ball.p, l=ball.v.length()||1;
+  for(let i=fxCount(8+12*pw);i>0;i--){ _fc.setHex(Math.random()<0.4?0xfff0dc:0xff8a3c); const k=rand(1,4.5)*(0.8+pw);
+    fxAdd(p.x,p.y,p.z,ball.v.x/l*k+rand(-2.6,2.6),ball.v.y/l*k+rand(-1.8,2.8),ball.v.z/l*k+rand(-2.6,2.6),rand(0.18,0.36),rand(0.06,0.11),5,1,1.6); }
+}
+function fxFlush(){ // n'envoie que les plages modifiées ; Three.js les vide lui-même après l'envoi (plusieurs mises à jour sont possibles entre deux images)
+  FX.u.uT.value=tClock; FX.u.uPx.value=renderer.domElement.height*0.5;
+  if(FX.hi<0) return;
+  for(const a of [FX.p,FX.v,FX.c,FX.k]){ if(a.updateRanges.length>12){ a.clearUpdateRanges(); a.addUpdateRange(0,a.array.length); } else a.addUpdateRange(FX.lo*a.itemSize,(FX.hi-FX.lo+1)*a.itemSize); a.needsUpdate=true; }
+  FX.lo=1e9; FX.hi=-1;
 }
 function wearFlush(dt){ WEAR.t+=dt; if(WEAR.dirty && WEAR.t>0.12){ WEAR.t=0; WEAR.dirty=false; WEAR.u.uWear.value.needsUpdate=true; } } // au plus 8 envois par seconde à la carte graphique
 function wearMat(m){
@@ -1861,7 +1902,8 @@ function inServeBox(x,z){
 function onBallEvent(type,d){
   if(state.mode!=='idle'){ if(type==='floor') sfx('bounce'); else if(type==='wall' && d.kind==='glass') sfx('glass'); } // grillage et filet : pas de son (synthèse peu réaliste)
   if(type==='wall' && d.kind==='glass' && state.mode!=='idle') ripple(d.x,d.y,d.z,d.wall);
-  if(type==='floor') wearBounce(d.x,d.z,clamp((Math.hypot(ball.v.x,ball.v.y,ball.v.z)-5)/16,0,1));
+  if(type==='floor'){ const h=Math.hypot(ball.v.x,ball.v.z)||1, f=clamp((Math.hypot(h,ball.v.y)-5)/16,0,1); wearBounce(d.x,d.z,f);
+    if(Math.abs(ball.v.y)>1) fxSand(d.x,d.z,ball.v.x/h,ball.v.z/h,f,7+16*f,f>0.25?4:2); }
   if(!R.live) return;
   const T=R.lastHitter, O=1-T;
   if(type==='net'){ R.touchedNet=true; return; }
@@ -2254,6 +2296,7 @@ function doHit(pl,type,q,trick,forceCV,pw){
   swingAnim(pl, eff==='smash'||eff==='bandeja'?'smash':eff==='contre'?'lob':eff);
   if(state.perfect){ ripple(pl.pos.x,0.03,pl.pos.z,'floor',0xd9ff3c); callout('parfait',pl.pos,'mini'); feel(0.06,0); } // discret : au sol, sous le joueur
   else if(eff==='smash' && pl.human) feel(0.05,0.35);
+  if(state.perfect || pw>=0.5) fxHit(pw);
   if(pw>=0.5){ auraBlast(pl,pw); if(pl.human) feel(0.03+0.05*pw,0.15+0.45*pw); }
   if(pw>=0.5 && pl===ME && !state.demo) powerOk(true);
   if(pl===ME && !state.demo){ state.myHits=(state.myHits||0)+1; if(state.myHits===3) tip('charge'); }
@@ -2912,7 +2955,7 @@ function rageAnim(pl,dt){
 }
 let tClock=0; const hud={}; // dernières valeurs écrites dans le HUD
 function updateVisuals(dt){
-  tClock+=dt;
+  tClock+=dt; fxFlush();
   ballMesh.position.copy(ball.p); ballMesh.rotation.x+=dt*8; ballMesh.rotation.y+=dt*5;
   ballShadow.position.set(ball.p.x,0.014,ball.p.z);
   { const h=Math.max(0,ball.p.y-0.1), u=ballShadow.material.uniforms; u.uH.value=h; u.uR.value=0.13+0.34*(1-Math.exp(-h/2.2)); }
