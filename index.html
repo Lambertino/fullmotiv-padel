@@ -987,7 +987,60 @@ function bar(a, b, th, material){
 // Couleurs de gazon des vrais terrains, tirées au sort à chaque partie (teintes assombries comme le vert d'origine, qui reçoit la lumière)
 const SURFACES=[0x125446 /* vert */, 0x1b4596 /* bleu */, 0x45237a /* violet */, 0x8a3226 /* terre battue */];
 let surface=0, courtMat=null;
-function setSurface(i){ surface=i; if(courtMat) courtMat.color.setHex(SURFACES[i]); }
+function setSurface(i){ surface=i; if(courtMat) courtMat.color.setHex(SURFACES[i]); wearReset(); }
+// Sable et traces de jeu : une petite image de données posée sur tout le terrain, lue par la matière du sol.
+// Rouge = sable (réparti au hasard, plus dense le long des vitres et dans les coins) ; vert = gazon tassé par les rebonds et les glissades.
+const WEAR={c:document.createElement('canvas'),base:document.createElement('canvas'),dirty:false,t:0,u:{uWear:{value:null},uSand:{value:new THREE.Color()}}};
+const SANDS=[0x8f8156,0x8c8570,0x8f8068,0xb06a3e]; // teinte du sable par terrain (orangée sur la terre battue)
+{ WEAR.c.width=WEAR.base.width=LITE?256:512; WEAR.c.height=WEAR.base.height=LITE?512:1024;
+  WEAR.g=WEAR.c.getContext('2d',{willReadFrequently:true});
+  const t=WEAR.u.uWear.value=new THREE.CanvasTexture(WEAR.c); t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy()); }
+function wearReset(){ // terrain neuf : nouvelle répartition du sable, aucune trace
+  const w=256, h=512, c=document.createElement('canvas'), N=[5,24,80].map(n=>({n,v:Float32Array.from({length:(n+2)*(2*n+2)},Math.random)}));
+  const noise=(o,u,v)=>{ const x=u*o.n, y=v*o.n*2, i=x|0, j=y|0, W=o.n+2, a=x-i, b=y-j, p=a*a*(3-2*a), q=b*b*(3-2*b), V=o.v;
+    return (V[j*W+i]*(1-p)+V[j*W+i+1]*p)*(1-q)+(V[(j+1)*W+i]*(1-p)+V[(j+1)*W+i+1]*p)*q; };
+  c.width=w; c.height=h; const g=c.getContext('2d'), im=g.createImageData(w,h);
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+    const u=x/w, v=y/h, n=noise(N[0],u,v)*0.34+noise(N[1],u,v)*0.33+noise(N[2],u,v)*0.33;
+    const dx=(1-Math.abs(2*u-1))*CW, dz=(1-Math.abs(2*v-1))*10, edge=Math.exp(-dx/0.5)+Math.exp(-dz/0.75);
+    const i=(y*w+x)*4; im.data[i]=255*clamp(0.05+Math.max(0,n-0.48)*1.15+edge*Math.max(0,n-0.2)*1.7,0,1); im.data[i+3]=255;
+  }
+  g.putImageData(im,0,0);
+  const b=WEAR.base.getContext('2d'); b.imageSmoothingQuality='high'; b.drawImage(c,0,0,WEAR.base.width,WEAR.base.height);
+  WEAR.g.globalAlpha=1; WEAR.g.globalCompositeOperation='source-over'; WEAR.g.drawImage(WEAR.base,0,0);
+  WEAR.u.uSand.value.setHex(SANDS[surface]); WEAR.u.uWear.value.needsUpdate=true; WEAR.dirty=false;
+}
+function wearFade(){ WEAR.g.globalAlpha=0.09; WEAR.g.drawImage(WEAR.base,0,0); WEAR.g.globalAlpha=1; WEAR.dirty=true; } // à chaque point, les traces anciennes s'estompent : le sol ne sature jamais
+function wearDraw(fn){ const g=WEAR.g; g.save(); g.setTransform(WEAR.c.width/(2*CW),0,0,WEAR.c.height/20,WEAR.c.width/2,WEAR.c.height/2); fn(g); g.restore(); WEAR.dirty=true; } // repère du terrain, en mètres
+function wearBounce(x,z,force){ // rebond : courte trace allongée dans le sens de la balle, sable chassé devant ; jamais un anneau, réservé aux repères de jeu
+  const a=Math.atan2(ball.v.z,ball.v.x), L=0.07+0.1*force, al=0.16+0.12*force;
+  wearDraw(g=>{ g.translate(x,z); g.rotate(a);
+    for(let i=0;i<3;i++){ const k=1-i*0.25, ox=(Math.random()-0.5)*0.03; // bords adoucis : trois ellipses emboîtées
+      g.globalCompositeOperation='multiply'; g.fillStyle='rgba(70,255,255,'+al*1.3+')'; g.beginPath(); g.ellipse(ox,0,L*k,0.055*k,0,0,7); g.fill();
+      g.globalCompositeOperation='lighter'; g.fillStyle='rgba(0,255,0,'+al+')'; g.fill(); }
+    g.fillStyle='rgba(255,0,0,.3)'; for(let i=0;i<5;i++){ g.beginPath(); g.arc(L+Math.random()*0.16,(Math.random()-0.5)*0.14,0.012+Math.random()*0.014,0,7); g.fill(); } });
+}
+function wearSlide(pl,dt,dvx,dvz,spd){ // glissade au freinage ou au changement d'appui ; sinon, de légères traces de pas
+  if(spd<2){ pl.stepD=0; pl.slideD=0; return; }
+  const ux=pl.vel.x/spd, uz=pl.vel.z/spd, L=spd*dt, brake=spd>2.6 && dvx*ux+dvz*uz<0.35*spd;
+  if(brake){ // un seul pied glisse, sur 50 cm au plus, trace qui s'amincit
+    const q=1-(pl.slideD||0)/0.5; if(q<=0) return; if(!pl.slideD) pl.slideK=(Math.random()<0.5?-1:1)*0.13; pl.slideD=(pl.slideD||0)+L;
+    const x=pl.pos.x-uz*pl.slideK, z=pl.pos.z+ux*pl.slideK;
+    wearDraw(g=>{ g.lineCap='round'; for(const [op,col,w] of [['multiply','rgba(80,255,255,.4)',0.11],['lighter','rgba(0,255,0,.2)',0.08]]){ g.globalCompositeOperation=op; g.strokeStyle=col; g.lineWidth=w*(0.4+0.6*q); g.beginPath(); g.moveTo(x-ux*L,z-uz*L); g.lineTo(x,z); g.stroke(); } }); return; }
+  pl.stepD=(pl.stepD||0)+L;
+  if(pl.stepD>0.75){ pl.stepD=0; const k=(pl.stepS=-(pl.stepS||1))*0.11;
+    wearDraw(g=>{ g.globalCompositeOperation='lighter'; g.fillStyle='rgba(0,255,0,.16)'; g.beginPath(); g.ellipse(pl.pos.x-uz*k,pl.pos.z+ux*k,0.14,0.055,Math.atan2(uz,ux),0,7); g.fill(); }); }
+}
+function wearFlush(dt){ WEAR.t+=dt; if(WEAR.dirty && WEAR.t>0.12){ WEAR.t=0; WEAR.dirty=false; WEAR.u.uWear.value.needsUpdate=true; } } // au plus 8 envois par seconde à la carte graphique
+function wearMat(m){
+  m.onBeforeCompile=sh=>{ Object.assign(sh.uniforms,WEAR.u);
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vWear;').replace('#include <uv_vertex>','#include <uv_vertex>\nvWear=uv;');
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vWear; uniform sampler2D uWear; uniform vec3 uSand;')
+      .replace('#include <map_fragment>',`#include <map_fragment>
+      { vec2 w=texture2D(uWear,vWear).rg; float creux=1.35-0.8*smoothstep(0.64,1.0,sampledDiffuseColor.r); // le sable se loge entre les fibres
+        diffuseColor.rgb*=1.0-0.34*w.g; diffuseColor.rgb=mix(diffuseColor.rgb,uSand,clamp(w.r*creux,0.0,1.0)*0.34); }`); };
+  return m;
+}
 function randomSurface(){ let i; do{ i=Math.random()*SURFACES.length|0; } while(i===surface); setSurface(i); }
 // Terrain (sol, lignes, vitres, grillage, filet, sponsors) : reconstruit quand on passe du double au simple.
 let courtG=null;
@@ -1004,7 +1057,7 @@ function buildCourt(W){
   const cg=new THREE.PlaneGeometry(2*W,20,2*W,20).toNonIndexed();
   facet(cg,0xffffff,0.006,(x,y)=>{ const u=Math.floor((x+y+30)/2.5), v=Math.floor((x-y+30)/2.5); return ((u+v)%2)?0.03:-0.02; });
   const tm=TURF.map.clone(), tn=TURF.nrm.clone(); for(const t of [tm,tn]){ t.needsUpdate=true; t.repeat.set(2*W/1.3,20/1.3); }
-  courtMat=mat(SURFACES[surface],{vertexColors:true,roughness:0.92,map:tm,normalMap:tn,normalScale:new THREE.Vector2(0.45,0.45)}); const court=new THREE.Mesh(cg, courtMat); court.receiveShadow=true; court.rotation.x=-Math.PI/2; add(court);
+  courtMat=mat(SURFACES[surface],{vertexColors:true,roughness:0.92,map:tm,normalMap:tn,normalScale:new THREE.Vector2(0.45,0.45)}); wearMat(courtMat); wearReset(); const court=new THREE.Mesh(cg, courtMat); court.receiveShadow=true; court.rotation.x=-Math.PI/2; add(court);
   // lines (padel: only service lines + central line, walls are the boundary)
   const lm=basic(0xf4f8ff);
   const line=(x,z,w,d)=>{ const m=new THREE.Mesh(new THREE.PlaneGeometry(w,d),lm); m.rotation.x=-Math.PI/2; m.position.set(x,0.006,z); add(m); };
@@ -1746,6 +1799,7 @@ function inServeBox(x,z){
 function onBallEvent(type,d){
   if(state.mode!=='idle'){ if(type==='floor') sfx('bounce'); else if(type==='wall' && d.kind==='glass') sfx('glass'); } // grillage et filet : pas de son (synthèse peu réaliste)
   if(type==='wall' && d.kind==='glass' && state.mode!=='idle') ripple(d.x,d.y,d.z,d.wall);
+  if(type==='floor') wearBounce(d.x,d.z,clamp((Math.hypot(ball.v.x,ball.v.y,ball.v.z)-5)/16,0,1));
   if(!R.live) return;
   const T=R.lastHitter, O=1-T;
   if(type==='net'){ R.touchedNet=true; return; }
@@ -1901,6 +1955,7 @@ function awardPoint(t){
 function placeFor(pl,x,z){ pl.pos.set(x,0,z); pl.vel.set(0,0,0); }
 function setupPoint(keepServe){
   if(!state.demo) flushTips();
+  wearFade();
   if(!keepServe) R.serveNum=1;
   const sv=currentServer();
   const fromRight=((S.points[0]+S.points[1])%2)===0;
@@ -2598,7 +2653,7 @@ function keysOk(){ try{ return !!localStorage.getItem('fullmotiv-keys-ok'); }cat
 function keysLearn(dt){ if(keysT<0) return; keysT+=dt; if(keysT>6){ keysT=-1; try{ localStorage.setItem('fullmotiv-keys-ok','1'); }catch(e){} document.getElementById('moveKeys').classList.add('learnt'); } }
 if(keysOk()){ keysT=-1; document.getElementById('moveKeys').classList.add('learnt'); }
 function updatePlayers(dt){
-  const active=state.mode==='rally'||state.mode==='over';
+  const active=state.mode==='rally'||state.mode==='over'; wearFlush(dt);
   for(const pl of players){
     pl.react-=dt;
     let dvx=0, dvz=0;
@@ -2618,7 +2673,7 @@ function updatePlayers(dt){
     pl.pos.x+=pl.vel.x*dt; pl.pos.z+=pl.vel.z*dt;
     pl.pos.x=clamp(pl.pos.x,-(CW-0.3),CW-0.3);
     if(pl.team===0) pl.pos.z=clamp(pl.pos.z,0.4,9.65); else pl.pos.z=clamp(pl.pos.z,-9.65,-0.4);
-    const spd=Math.hypot(pl.vel.x,pl.vel.z);
+    const spd=Math.hypot(pl.vel.x,pl.vel.z); wearSlide(pl,dt,dvx,dvz,spd);
 
     // hitting
     if(state.mode==='rally' && canHit(pl)){
